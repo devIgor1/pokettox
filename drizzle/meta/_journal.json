@@ -22,6 +22,27 @@
       "when": 1794338464779,
       "tag": "0002_bot",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795736377568,
+      "tag": "0003_card_sequence",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795742309127,
+      "tag": "0004_auctions_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795745348639,
+      "tag": "0005_auction_notices",
+      "breakpoints": true
     }
   ]
 }

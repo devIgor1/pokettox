@@ -112,8 +112,12 @@ export const botOutbox = pgTable("bot_outbox", {
   messageId: text("message_id"), error: text("error"),
   // The sent message (proto JSON) so the worker can answer WhatsApp re-send requests (getMessage).
   sentMessage: text("sent_message"),
+  // Keeps a sequence in order (card photos, then its poll): this command waits until that one is sent.
+  afterId: text("after_id"),
+  // What queued this command: "message:<id>" or "card:<id>". Lets the panel show, cancel and retry it.
+  origin: text("origin"),
   createdAt: ms("created_at").notNull(), sentAt: ms("sent_at"),
-}, table => [index("bot_outbox_due").on(table.status, table.sendAfter)]);
+}, table => [index("bot_outbox_due").on(table.status, table.sendAfter), index("bot_outbox_origin").on(table.origin)]);
 // Polls the bot created. The secret is generated here (not by Baileys) so votes can always be decrypted.
 export const polls = pgTable("polls", {
   id: text("id").primaryKey(), chatJid: text("chat_jid").notNull(), name: text("name").notNull(),
@@ -141,3 +145,78 @@ export const phoneVerifications = pgTable("phone_verifications", {
   phone: text("phone").notNull(), codeHash: text("code_hash").notNull(),
   attempts: integer("attempts").notNull().default(0), expiresAt: ms("expires_at").notNull(), createdAt: ms("created_at").notNull(),
 }, table => [index("phone_verifications_phone").on(table.phone)]);
+
+// ---- Auctions ----
+// An auction is published in one WhatsApp group at starts_at: spoilers first, then each card (photos
+// and a 5-option poll) in `position` order. Votes after ends_at do not count.
+export const auctions = pgTable("auctions", {
+  id: text("id").primaryKey(), name: text("name").notNull(),
+  chatJid: text("chat_jid"), // destination group; required before scheduling
+  startsAt: ms("starts_at"), // publication time; null while a draft has no date
+  endsAt: ms("ends_at"), // bids close; default 23:30 (America/Sao_Paulo) of the publication day
+  status: text("status").notNull().default("draft"), // draft | scheduled | running | finished | cancelled
+  spoilers: text("spoilers").notNull().default("[]"), // JSON array of image URLs, in publication order
+  // Automatic group messages: "30 minutes left", "someone voted on the closing option", and the results.
+  notifyReminder: integer("notify_reminder").notNull().default(1),
+  notifyBuyout: integer("notify_buyout").notNull().default(1),
+  notifyResults: integer("notify_results").notNull().default(1),
+  createdBy: text("created_by").references(() => adminAccounts.id),
+  publishedAt: ms("published_at"), finishedAt: ms("finished_at"), cancelledAt: ms("cancelled_at"),
+  createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
+}, table => [index("auctions_status_start").on(table.status, table.startsAt)]);
+export const auctionCards = pgTable("auction_cards", {
+  id: text("id").primaryKey(),
+  auctionId: text("auction_id").notNull().references(() => auctions.id, { onDelete: "cascade" }),
+  position: integer("position").notNull(), // publication order (drag and drop)
+  name: text("name").notNull(), number: text("number"), collection: text("collection"),
+  language: text("language").notNull(),
+  kind: text("kind").notNull().default("raw"), // raw | graded
+  condition: text("condition"), // raw only (see CARD_CONDITIONS)
+  grader: text("grader"), grade: text("grade"), // graded only; the grade is text so "9.5" stays exact
+  baseCents: integer("base_cents"), // Liga reference value, shown in the poll title
+  startCents: integer("start_cents"), incrementCents: integer("increment_cents"),
+  frontUrl: text("front_url"), backUrl: text("back_url"), mediaUrl: text("media_url"),
+  pollId: text("poll_id").unique().references(() => polls.id), // set when the card is queued for publication
+  status: text("status").notNull().default("pending"), // pending | open | sold | unsold | cancelled
+  createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
+}, table => [index("auction_cards_order").on(table.auctionId, table.position)]);
+// Current winner of each card. The bot writes it from the votes (source = bot); staff corrections
+// change this row and are logged in audit_log. The votes themselves (poll_vote_events) never change.
+export const auctionAwards = pgTable("auction_awards", {
+  id: text("id").primaryKey(),
+  cardId: text("card_id").notNull().unique().references(() => auctionCards.id, { onDelete: "cascade" }),
+  auctionId: text("auction_id").notNull().references(() => auctions.id, { onDelete: "cascade" }),
+  participantId: text("participant_id").references(() => participants.id),
+  voterJid: text("voter_jid"), voterPhone: text("voter_phone"), // as voted; kept when there is no participant
+  amountCents: integer("amount_cents").notNull(),
+  source: text("source").notNull(), // bot | staff
+  voteEventId: text("vote_event_id").references(() => pollVoteEvents.id), // the winning vote (source = bot)
+  createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
+}, table => [index("auction_awards_auction").on(table.auctionId), index("auction_awards_participant").on(table.participantId)]);
+// Append-only record of staff corrections: who, when, why, and the values before and after.
+export const auditLog = pgTable("audit_log", {
+  id: text("id").primaryKey(),
+  adminId: text("admin_id").references(() => adminAccounts.id), adminEmail: text("admin_email").notNull(),
+  auctionId: text("auction_id").references(() => auctions.id, { onDelete: "cascade" }),
+  entity: text("entity").notNull(), entityId: text("entity_id").notNull(), // e.g. award / card
+  action: text("action").notNull(), // e.g. change_winner | change_amount | remove_award | manual_award | mark_unsold
+  before: text("before"), after: text("after"), // JSON snapshots
+  reason: text("reason").notNull(),
+  createdAt: ms("created_at").notNull(),
+}, table => [index("audit_log_auction").on(table.auctionId, table.createdAt), index("audit_log_entity").on(table.entity, table.entityId)]);
+
+// ---- Messages (staff → WhatsApp group, sent now or scheduled) ----
+// The message is what staff writes; when it is sent or scheduled it becomes bot_outbox commands
+// (origin = "message:<id>"), and the worker reports back through their status.
+export const messages = pgTable("messages", {
+  id: text("id").primaryKey(), chatJid: text("chat_jid"),
+  body: text("body").notNull().default(""), // WhatsApp formatting (*bold*, _italic_, ~strike~, ```mono```)
+  mentionAll: integer("mention_all").notNull().default(0),
+  images: text("images").notNull().default("[]"), // JSON array of image URLs
+  poll: text("poll"), // JSON { name, options, multiple } or null
+  pollId: text("poll_id").references(() => polls.id), // set when queued
+  status: text("status").notNull().default("draft"), // draft | scheduled | sending | sent | failed | cancelled
+  sendAt: ms("send_at"), sentAt: ms("sent_at"), error: text("error"),
+  createdBy: text("created_by").references(() => adminAccounts.id),
+  createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
+}, table => [index("messages_status_time").on(table.status, table.sendAt)]);

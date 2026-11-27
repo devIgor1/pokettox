@@ -60,8 +60,8 @@ export default function AuthForm({ mode, initialEmail = "" }: { mode: Mode; init
     anchor.href = url; anchor.download = "pokecofre-codigo-de-recuperacao.txt"; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  return <><div className="color-ribbon"/><main className="auth-shell">
-    <Link href={mode === "account" ? "/equipe" : "/"} className="back-button"><ArrowLeft size={17}/>{mode === "account" ? "Voltar à equipe" : "Voltar ao formulário"}</Link>
+  return <>{mode !== "account" && <div className="color-ribbon"/>}<main className="auth-shell">
+    {mode !== "account" && <Link href="/" className="back-button"><ArrowLeft size={17}/>Voltar ao formulário</Link>}
     <div className="auth-card">
       <div className="auth-brand"><span className="brand-icon"><Vault size={27}/></span><span>Poké<span className="brand-blue">Cofre</span></span></div>
       <div className="eyebrow"><ShieldCheck size={15}/> ÁREA DA EQUIPE</div>

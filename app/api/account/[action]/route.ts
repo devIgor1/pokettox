@@ -1,6 +1,6 @@
 import { AppError, db, failure, json, keyLimit, limit, readBody, sameOrigin } from "@/lib/server";
 import { dummyPasswordHash, hashPassword, verifyPassword } from "@/lib/password";
-import { VERIFICATION_MINUTES, botOnline, getBotStatus, startPhoneVerification, verificationMessage } from "@/lib/bot-shared";
+import { VERIFICATION_MINUTES, botHealth, getBotStatus, startPhoneVerification, verificationMessage } from "@/lib/bot-shared";
 import { loginSchema, passwordChangeSchema, profileSchema, signupSchema } from "@/lib/participant";
 import { newParticipantSession, participantCookie, requireParticipant, revokeParticipantSession, type Participant } from "@/lib/participant-session";
 
@@ -69,7 +69,7 @@ export async function POST(req: Request, context: Context) {
       const bot = await getBotStatus();
       if (!bot?.phone) throw new AppError("A confirmação pelo WhatsApp ainda não está disponível. Tente mais tarde.", 503);
       const code = await startPhoneVerification(participant.id, participant.pending_phone);
-      return json({ ok: true, code, botPhone: bot.phone, botOnline: botOnline(bot), link: `https://wa.me/${bot.phone}?text=${encodeURIComponent(verificationMessage(code))}`, minutes: VERIFICATION_MINUTES });
+      return json({ ok: true, code, botPhone: bot.phone, botOnline: (await botHealth())?.connected ?? true, link: `https://wa.me/${bot.phone}?text=${encodeURIComponent(verificationMessage(code))}`, minutes: VERIFICATION_MINUTES });
     }
 
     // action === "password"

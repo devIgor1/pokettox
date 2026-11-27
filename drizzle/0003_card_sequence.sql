@@ -1,0 +1,1 @@
+ALTER TABLE "bot_outbox" ADD COLUMN "after_id" text;

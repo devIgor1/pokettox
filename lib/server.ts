@@ -24,13 +24,13 @@ export function failure(error:unknown) {
   console.error("Request failed", error instanceof Error ? error.name : "UnknownError");
   return json({error:"Não foi possível concluir agora. Seus dados continuam no formulário. Tente novamente."},503);
 }
-export async function readBody(req:Request) {
+export async function readBody(req:Request, maxBytes=16384) {
   const origin=req.headers.get("origin");
   if(origin && origin!==new URL(req.url).origin) throw new AppError("Origem da solicitação inválida.",403);
   if(!req.headers.get("content-type")?.includes("application/json")) throw new AppError("Formato inválido.",415);
   const reader=req.body?.getReader(); if(!reader) throw new AppError("Dados ausentes.");
   const decoder=new TextDecoder(); let text="", size=0;
-  while(true) { const {value,done}=await reader.read(); if(done)break; size+=value.length; if(size>16384){await reader.cancel();throw new AppError("Solicitação muito grande.",413);} text+=decoder.decode(value,{stream:true}); }
+  while(true) { const {value,done}=await reader.read(); if(done)break; size+=value.length; if(size>maxBytes){await reader.cancel();throw new AppError("Solicitação muito grande.",413);} text+=decoder.decode(value,{stream:true}); }
   return JSON.parse(text+decoder.decode());
 }
 export async function hash(input:string) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(input)))).map(v=>v.toString(16).padStart(2,"0")).join(""); }
