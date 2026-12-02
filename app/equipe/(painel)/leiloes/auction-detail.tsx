@@ -3,22 +3,22 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, Copy, FileDown, Gavel, Pencil, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { Ban, Banknote, Copy, FileDown, Gavel, Layers, Pencil, Plus, Redo2, Trash2, Undo2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { CARD_LANGUAGES, formatMoney, parseMoney } from "@/lib/auction";
+import { CARD_LANGUAGES, formatMoney, parseMoney, referenceName } from "@/lib/auction";
 import { formatDateTime, formatMoment } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { Confirm, ErrorBox, Field, Loading, StatusBadge, Thumb, api, errorText, personText, phoneText, useLoad } from "../panel-ui";
+import { Avatar, CoverPill, EmptyState, MediaCard, Notice, Page, PageHeader, PillTabs, Stat, Surface, Timeline, TimelineItem } from "../panel-kit";
+import { Confirm, ErrorBox, Field, Loading, StatusBadge, Thumb, api, errorText, personText, phoneText, statusLabel, statusTone, useLoad } from "../panel-ui";
 
 type Person = { key: string; participantId: string | null; name: string | null; phone: string | null };
 type Vote = { id: string; who: string; selected: string[]; voted_at: number; late: boolean; blocked: boolean };
 type Card = {
-  id: string; name: string; label: string; state: string; collection: string | null; language: string; status: string; title: string | null;
+  id: string; name: string; label: string; state: string; kind: string; language: string; status: string; title: string | null;
   start_cents: number | null; increment_cents: number | null; base_cents: number | null; front_url: string | null; back_url: string | null; media_url: string | null;
   published: boolean; bids: number; final_cents: number | null; winner: Person | null; provisional: boolean; source: string | null; events: Vote[]; runner_up: { person: Person; amount_cents: number } | null;
 };
@@ -76,12 +76,12 @@ function AwardDialog({ auctionId, card, people, runnerUp, onClose, onDone }: { a
       <div className="grid gap-4">
         <div className="grid gap-2">
           <span className="text-sm font-semibold">Arrematante</span>
-          <p className="rounded-lg bg-muted px-3 py-2 text-sm">{buyer ? <><b>{personText(buyer)}</b> {buyer.name && phoneText(buyer.phone)} <button type="button" className="ml-1 font-semibold text-primary underline" onClick={() => setBuyer(null)}>desfazer</button></> : current ? <>Atual: <b>{personText(current)}</b> (mantido)</> : "Ninguém escolhido."}</p>
+          <p className="rounded-xl border bg-muted/60 px-3 py-2 text-sm">{buyer ? <><b>{personText(buyer)}</b> {buyer.name && phoneText(buyer.phone)} <button type="button" className="ml-1 font-semibold text-primary underline" onClick={() => setBuyer(null)}>desfazer</button></> : current ? <>Atual: <b>{personText(current)}</b> (mantido)</> : "Ninguém escolhido."}</p>
           <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar participante por nome, telefone ou e-mail" aria-label="Buscar participante" autoComplete="off"/>
           <ul className="grid max-h-44 gap-1 overflow-y-auto" aria-label={query.trim().length >= 2 ? "Resultado da busca" : "Quem votou neste leilão"}>
             {options.length === 0 ? <li className="px-1 text-xs text-muted-foreground">{query.trim().length >= 2 ? "Nenhum participante encontrado." : "Digite para buscar entre todos os participantes."}</li>
-              : options.map(p => <li key={p.key}><button type="button" onClick={() => setBuyer(p)} className={cn("flex w-full items-center justify-between gap-3 rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted", buyer?.key === p.key && "border-primary bg-secondary")}>
-                <span className="font-medium">{personText(p)}</span><span className="text-xs text-muted-foreground">{p.name ? phoneText(p.phone) : ""}</span></button></li>)}
+              : options.map(p => <li key={p.key}><button type="button" onClick={() => setBuyer(p)} className={cn("flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted", buyer?.key === p.key && "border-primary bg-primary/10")}>
+                <Avatar name={personText(p)} className="size-6 text-[10px]"/><span className="flex-1 font-medium">{personText(p)}</span><span className="text-xs text-muted-foreground">{p.name ? phoneText(p.phone) : ""}</span></button></li>)}
           </ul>
         </div>
         <Field label="Valor do arremate (R$)" htmlFor="award-amount"><Input id="award-amount" value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="70" autoComplete="off"/></Field>
@@ -112,16 +112,14 @@ function RemoveDialog({ auctionId, card, onClose, onDone }: { auctionId: string;
   </Dialog>;
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return <div className="rounded-xl border bg-card p-4"><p className="text-xs font-semibold text-muted-foreground">{label}</p><p className="font-[family-name:Outfit] text-2xl font-semibold tabular-nums">{value}</p>{note && <p className="text-xs text-muted-foreground">{note}</p>}</div>;
-}
+const TABS = [{ value: "cards", label: "Cartas e lances" }, { value: "results", label: "Resultados" }, { value: "awards", label: "Arremates" }] as const;
 
 export default function AuctionDetail({ id }: { id: string }) {
   const router = useRouter();
   const { data, error, reload } = useLoad<Detail>(`/api/staff/auctions/${id}`, 8000);
   const [tab, setTab] = useState("cards"), [ask, setAsk] = useState<"cancel" | "unschedule" | null>(null), [busy, setBusy] = useState(false);
   const [award, setAward] = useState<{ card: Card; runnerUp?: boolean } | null>(null), [removing, setRemoving] = useState<Card | null>(null), [buyer, setBuyer] = useState<string | null>(null);
-  if (!data) return <main className="staff-shell"><h1>Leilão</h1>{error ? <ErrorBox>{error}</ErrorBox> : <Loading/>}</main>;
+  if (!data) return <Page><PageHeader title="Leilão" back={{ href: "/equipe/leiloes", label: "Voltar aos leilões" }}/>{error ? <ErrorBox>{error}</ErrorBox> : <Loading/>}</Page>;
   const { auction, cards, summary, buyers, audit, people } = data;
   const person = (key: string) => people.find(p => p.key === key) ?? null;
   const finished = auction.status === "finished", partial = summary.provisional ? "Parcial, até o encerramento" : undefined;
@@ -149,109 +147,91 @@ export default function AuctionDetail({ id }: { id: string }) {
     setBusy(false);
   }
   const done = () => { setAward(null); setRemoving(null); void reload(); };
-  const ranking = (title: string, rows: Buyer[], value: (b: Buyer) => string) => <section className="overflow-hidden rounded-xl border bg-card" aria-label={title}>
-    <h3 className="border-b px-4 py-3 text-sm font-semibold">{title}</h3>
-    {rows.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">Nenhum arremate ainda.</p> : <ol>{rows.map((b, i) => <li key={b.key}>
-      <button type="button" onClick={() => setBuyer(b.key)} className="flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-sm last:border-0 hover:bg-muted">
-        <span className="w-6 font-semibold text-muted-foreground tabular-nums">{i + 1}º</span><span className="flex-1 font-medium">{personText(b)}</span><span className="font-semibold tabular-nums">{value(b)}</span>
+  const ranking = (title: string, rows: Buyer[], value: (b: Buyer) => string) => <Surface flush title={title} aria-label={title}>
+    {rows.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">Nenhum arremate ainda.</p> : <ol>{rows.map((b, i) => <li key={b.key} className="border-b last:border-0">
+      <button type="button" onClick={() => setBuyer(b.key)} className="flex w-full items-center gap-3 px-5 py-2.5 text-left text-sm transition-colors hover:bg-muted/60">
+        <span className={cn("w-6 font-semibold tabular-nums", i === 0 ? "text-(--gold)" : "text-muted-foreground")}>{i + 1}º</span><Avatar name={personText(b)} className="size-7 text-[11px]"/><span className="min-w-0 flex-1 truncate font-medium">{personText(b)}</span><span className="font-semibold tabular-nums">{value(b)}</span>
       </button></li>)}</ol>}
-  </section>;
+  </Surface>;
 
-  return <main className="staff-shell grid gap-6">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <Button asChild variant="ghost"><Link href="/equipe/leiloes"><ArrowLeft/> Voltar aos leilões</Link></Button>
-      <div className="flex flex-wrap gap-2">
-        {auction.status !== "draft" && cards.length > 0 && <Button asChild variant="outline"><a href={`/api/staff/auctions/${id}/export`}><FileDown/> Exportar planilha</a></Button>}
-        <Button variant="outline" disabled={busy} onClick={duplicate}><Copy/> Duplicar</Button>
-        {auction.status === "draft" && <Button asChild><Link href={`/equipe/leiloes/${id}/editar`}><Pencil/> Editar</Link></Button>}
-        {auction.status === "scheduled" && <Button variant="outline" disabled={busy} onClick={() => setAsk("unschedule")}><Undo2/> Voltar para rascunho</Button>}
-        {(auction.status === "scheduled" || auction.status === "running") && <Button variant="destructive" disabled={busy} onClick={() => setAsk("cancel")}><Ban/> Cancelar leilão</Button>}
-      </div>
-    </div>
-    <div>
-      <div className="flex flex-wrap items-center gap-3"><h1 className="m-0!">{auction.name}</h1><StatusBadge status={auction.status}/></div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {[auction.subject ?? "Grupo não definido", auction.starts_at ? `Publicação: ${formatDateTime(auction.starts_at)}` : "Sem data", auction.ends_at ? `Encerramento: ${formatDateTime(auction.ends_at)}` : ""].filter(Boolean).join(" · ")}
-      </p>
-    </div>
+  return <Page>
+    <PageHeader back={{ href: "/equipe/leiloes", label: "Voltar aos leilões" }} title={auction.name} badge={<StatusBadge status={auction.status}/>}
+      description={[auction.subject ?? "Grupo não definido", auction.starts_at ? `Publicação: ${formatDateTime(auction.starts_at)}` : "Sem data", auction.ends_at ? `Encerramento: ${formatDateTime(auction.ends_at)}` : ""].filter(Boolean).join(" · ")}>
+      {auction.status !== "draft" && cards.length > 0 && <Button asChild variant="outline"><a href={`/api/staff/auctions/${id}/export`}><FileDown/> Exportar planilha</a></Button>}
+      <Button variant="outline" disabled={busy} onClick={duplicate}><Copy/> Duplicar</Button>
+      {auction.status === "draft" && <Button asChild><Link href={`/equipe/leiloes/${id}/editar`}><Pencil/> Editar</Link></Button>}
+      {auction.status === "scheduled" && <Button variant="outline" disabled={busy} onClick={() => setAsk("unschedule")}><Undo2/> Voltar para rascunho</Button>}
+      {(auction.status === "scheduled" || auction.status === "running") && <Button variant="destructive" disabled={busy} onClick={() => setAsk("cancel")}><Ban/> Cancelar leilão</Button>}
+    </PageHeader>
     <ErrorBox>{error}</ErrorBox>
     <div className="grid gap-3 sm:grid-cols-3">
-      <Stat label="Cartas arrematadas" value={`${summary.sold} de ${cards.length}`} note={partial}/>
-      <Stat label="Valor total" value={formatMoney(summary.total_cents)} note={partial}/>
-      <Stat label="Compradores" value={String(summary.buyers)} note={partial}/>
+      <Stat label="Cartas arrematadas" value={`${summary.sold} de ${cards.length}`} note={partial} icon={Layers}/>
+      <Stat label="Valor total" count={summary.total_cents} format={formatMoney} note={partial} icon={Banknote} delay={0.05}/>
+      <Stat label="Compradores" count={summary.buyers} note={partial} icon={Users} delay={0.1}/>
     </div>
     {auction.spoilers.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Imagens de spoiler">{auction.spoilers.map((url, i) => <Thumb key={url} url={url} alt={`Spoiler ${i + 1}`} className="size-20"/>)}</div>}
 
-    <Tabs value={tab} onValueChange={setTab}>
-      <TabsList className="h-auto flex-wrap"><TabsTrigger value="cards">Cartas e lances</TabsTrigger><TabsTrigger value="results">Resultados</TabsTrigger><TabsTrigger value="awards">Arremates</TabsTrigger></TabsList>
+    <PillTabs value={tab} onChange={setTab} items={TABS} label="Seções do leilão" className="justify-self-start"/>
 
-      <TabsContent value="cards" className="mt-4">
-        {cards.length === 0 && <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Este leilão não tem cartas.</p>}
+      {tab === "cards" && <div role="tabpanel" aria-label="Cartas e lances">
+        {cards.length === 0 && <EmptyState icon={Layers} title="Este leilão não tem cartas."/>}
         <ul className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map((card, i) => {
           const photos = [card.front_url, card.back_url, card.media_url].filter((u): u is string => Boolean(u));
-          return <li key={card.id} className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs">
-            <div className="relative aspect-[4/3] bg-[#101a33]">
-              {photos[0]
-                ? <a href={photos[0]} target="_blank" rel="noopener noreferrer" aria-label={`Abrir a foto da frente de ${card.label}`} className="block size-full">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- stored card photo */}
-                  <img src={photos[0]} alt={`Frente de ${card.label}`} loading="lazy" className="size-full object-contain p-2"/></a>
-                : <span className="flex size-full items-center justify-center text-xs font-medium text-white/45">Sem foto</span>}
-              <span className="absolute top-3 left-3 flex size-7 items-center justify-center rounded-full bg-white/90 text-xs font-bold tabular-nums shadow-sm">{i + 1}</span>
-              <span className="absolute top-3 right-3 rounded-full shadow-sm"><StatusBadge status={card.status} kind="card"/></span>
-              {photos.length > 1 && <span className="absolute right-3 bottom-3 flex gap-1.5">{photos.slice(1).map((url, n) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir imagem ${n + 2} de ${card.label}`}><Thumb url={url} alt={`${card.label}, imagem ${n + 2}`} className="size-11 rounded-md border-white/70"/></a>)}</span>}
-            </div>
-            <div className="grid gap-3 p-4">
-              <div>
-                <h3 className="text-base leading-snug font-semibold">{card.label}</h3>
-                <p className="text-sm text-muted-foreground">{[card.collection, language(card.language), card.state, card.base_cents ? `Liga ${formatMoney(card.base_cents)}` : ""].filter(Boolean).join(" · ")}</p>
+          return <MediaCard key={card.id} index={i + 1}
+            image={{ src: photos[0], alt: `Frente de ${card.label}`, fit: "contain", href: photos[0], hrefLabel: `Abrir a foto da frente de ${card.label}` }} placeholder="Sem foto"
+            pill={<CoverPill tone={statusTone(card.status, "card")}>{statusLabel(card.status, "card")}</CoverPill>}
+            corner={photos.length > 1 ? photos.slice(1).map((url, n) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir imagem ${n + 2} de ${card.label}`}><Thumb url={url} alt={`${card.label}, imagem ${n + 2}`} className="size-11 rounded-md border-white/30"/></a>) : undefined}
+            title={card.label}
+            meta={[language(card.language), card.state, card.base_cents ? `${referenceName(card.kind)} ${formatMoney(card.base_cents)}` : ""].filter(Boolean).join(" · ")}
+            figures={[
+              { label: "Valor inicial", value: money(card.start_cents) }, { label: "Lances", value: card.bids },
+              { label: card.provisional ? "Maior lance" : "Valor final", value: money(card.final_cents), end: true, muted: card.final_cents === null },
+            ]}>
+            <div className="flex items-center gap-2.5 border-t pt-3">
+              {card.winner && <Avatar name={personText(card.winner)} className="size-8 text-[11px]"/>}
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{card.provisional ? "Na frente" : "Arrematante"}</p>
+                <p className="truncate text-sm font-medium" title={personText(card.winner)}>{personText(card.winner)}</p>
+                {card.source === "staff" && <p className="text-xs text-muted-foreground">Corrigido pela equipe</p>}
               </div>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t pt-3 text-sm">
-                <div><dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Valor inicial</dt><dd className="font-semibold tabular-nums">{money(card.start_cents)}</dd></div>
-                <div><dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{card.provisional ? "Maior lance" : "Valor final"}</dt><dd className="font-semibold tabular-nums">{money(card.final_cents)}</dd></div>
-                <div><dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Lances</dt><dd className="font-semibold tabular-nums">{card.bids}</dd></div>
-                <div className="min-w-0"><dt className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{card.provisional ? "Na frente" : "Arrematante"}</dt><dd className="truncate font-semibold" title={personText(card.winner)}>{personText(card.winner)}</dd>{card.source === "staff" && <dd className="text-xs text-muted-foreground">Corrigido pela equipe</dd>}</div>
-              </dl>
-              <details className="border-t pt-3">
-                <summary className="cursor-pointer text-sm font-semibold text-primary">Histórico de lances e votos ({card.events.length})</summary>
-                {card.events.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">{card.published ? "Nenhum voto registrado." : "A carta ainda não foi publicada no grupo."}</p> : <ol className="mt-2 grid gap-2 text-sm">
-                  {card.events.map(vote => <li key={vote.id} className={cn("grid gap-0.5", (vote.late || vote.blocked) && "text-muted-foreground")}>
-                    <time className="text-xs text-muted-foreground tabular-nums">{formatMoment(vote.voted_at)}</time>
-                    <span><b>{personText(person(vote.who))}</b> {vote.selected.length ? <>votou em <b>{vote.selected.join(", ")}</b></> : <b>removeu o voto</b>}{vote.late && " · depois do encerramento, não conta"}{vote.blocked && " · cliente bloqueado, não conta"}</span>
-                  </li>)}
-                </ol>}
-              </details>
             </div>
-          </li>;
+            <details className="border-t pt-3">
+              <summary className="cursor-pointer text-sm font-semibold text-primary">Histórico de lances e votos ({card.events.length})</summary>
+              {card.events.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">{card.published ? "Nenhum voto registrado." : "A carta ainda não foi publicada no grupo."}</p> : <Timeline className="mt-3 gap-3">
+                {card.events.map(vote => <TimelineItem key={vote.id} time={formatMoment(vote.voted_at)} tone={vote.late || vote.blocked ? "neutral" : vote.selected.length ? "good" : "bad"}>
+                  <span className={cn((vote.late || vote.blocked) && "text-muted-foreground")}><b>{personText(person(vote.who))}</b> {vote.selected.length ? <>votou em <b>{vote.selected.join(", ")}</b></> : <b>removeu o voto</b>}{vote.late && " · depois do encerramento, não conta"}{vote.blocked && " · cliente bloqueado, não conta"}</span>
+                </TimelineItem>)}
+              </Timeline>}
+            </details>
+          </MediaCard>;
         })}
         </ul>
-      </TabsContent>
+      </div>}
 
-      <TabsContent value="results" className="mt-4 grid gap-4">
-        {summary.provisional && <p className="rounded-lg bg-amber-50 px-4 py-2.5 text-sm text-amber-900">Leilão em andamento: os números mostram quem está na frente agora e só valem depois do encerramento.</p>}
+      {tab === "results" && <div role="tabpanel" aria-label="Resultados" className="grid gap-4">
+        {summary.provisional && <Notice tone="warn">Leilão em andamento: os números mostram quem está na frente agora e só valem depois do encerramento.</Notice>}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Valor total arrecadado" value={formatMoney(summary.total_cents)}/>
-          <Stat label="Valor médio dos arremates" value={summary.sold ? formatMoney(summary.average_cents) : "—"}/>
-          <Stat label="Cartas vendidas" value={`${summary.sold_percent.toLocaleString("pt-BR")}%`} note={`${summary.sold} de ${summary.published} publicadas`}/>
-          <Stat label="Não arrematadas" value={String(summary.unsold)}/>
-          <Stat label="Cartas publicadas" value={String(summary.published)} note={`${cards.length} cadastradas`}/>
-          <Stat label="Cartas arrematadas" value={String(summary.sold)}/>
-          <Stat label="Participantes" value={String(summary.participants)} note="Pessoas com voto válido"/>
-          <Stat label="Compradores únicos" value={String(summary.buyers)}/>
+          <Stat label="Valor total arrecadado" count={summary.total_cents} format={formatMoney}/>
+          {summary.sold ? <Stat label="Valor médio dos arremates" count={summary.average_cents} format={formatMoney} delay={0.04}/> : <Stat label="Valor médio dos arremates" value="—" delay={0.04}/>}
+          <Stat label="Cartas vendidas" value={`${summary.sold_percent.toLocaleString("pt-BR")}%`} note={`${summary.sold} de ${summary.published} publicadas`} delay={0.08}/>
+          <Stat label="Não arrematadas" count={summary.unsold} delay={0.12}/>
+          <Stat label="Cartas publicadas" count={summary.published} note={`${cards.length} cadastradas`} delay={0.16}/>
+          <Stat label="Cartas arrematadas" count={summary.sold} delay={0.2}/>
+          <Stat label="Participantes" count={summary.participants} note="Pessoas com voto válido" delay={0.24}/>
+          <Stat label="Compradores únicos" count={summary.buyers} delay={0.28}/>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid items-start gap-4 lg:grid-cols-2">
           {ranking("Ranking por cartas arrematadas", [...buyers].sort((a, b) => b.count - a.count || b.total_cents - a.total_cents), b => `${b.count} ${b.count === 1 ? "carta" : "cartas"}`)}
           {ranking("Ranking por valor arrematado", buyers, b => formatMoney(b.total_cents))}
         </div>
-      </TabsContent>
+      </div>}
 
-      <TabsContent value="awards" className="mt-4 grid gap-4">
-        {!finished && <p className="rounded-lg bg-muted px-4 py-2.5 text-sm text-muted-foreground">{auction.status === "running" ? "Os arremates abaixo são parciais. As correções ficam disponíveis depois do encerramento." : "Os arremates aparecem aqui depois que o leilão for publicado e encerrado."}</p>}
-        {buyers.map(b => <section key={b.key} className="overflow-hidden rounded-xl border bg-card" aria-label={`Arremates de ${personText(b)}`}>
-          <header className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">
-            <h3 className="text-base font-semibold">{b.participantId ? <Link href={`/equipe/clientes/${b.participantId}`} className="hover:underline">{personText(b)}</Link> : personText(b)}</h3>
-            <span className="text-sm text-muted-foreground">{b.name && b.phone ? phoneText(b.phone) : b.participantId ? "" : "Sem cadastro: votou com número oculto"}</span>
-          </header>
+      {tab === "awards" && <div role="tabpanel" aria-label="Arremates" className="grid gap-4">
+        {!finished && <Notice>{auction.status === "running" ? "Os arremates abaixo são parciais. As correções ficam disponíveis depois do encerramento." : "Os arremates aparecem aqui depois que o leilão for publicado e encerrado."}</Notice>}
+        {buyers.map(b => <Surface key={b.key} flush aria-label={`Arremates de ${personText(b)}`}
+          title={<span className="flex items-center gap-2.5"><Avatar name={personText(b)} className="size-7 text-[11px]"/>{b.participantId ? <Link href={`/equipe/clientes/${b.participantId}`} className="hover:underline">{personText(b)}</Link> : personText(b)}</span>}
+          actions={<span className="text-sm text-muted-foreground">{b.name && b.phone ? phoneText(b.phone) : b.participantId ? "" : "Sem cadastro: votou com número oculto"}</span>}>
           <Table>
             <TableHeader><TableRow><TableHead>Carta</TableHead><TableHead className="text-right">Valor</TableHead>{finished && <TableHead className="text-right">Ações</TableHead>}</TableRow></TableHeader>
             <TableBody>{b.cards.map(c => {
@@ -268,22 +248,20 @@ export default function AuctionDetail({ id }: { id: string }) {
             })}</TableBody>
             <TableFooter><TableRow><TableCell>{b.count} {b.count === 1 ? "carta" : "cartas"}</TableCell><TableCell className="text-right tabular-nums">{formatMoney(b.total_cents)}</TableCell>{finished && <TableCell/>}</TableRow></TableFooter>
           </Table>
-        </section>)}
-        {buyers.length === 0 && <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nenhum arremate registrado.</p>}
+        </Surface>)}
+        {buyers.length === 0 && <EmptyState icon={Gavel} title="Nenhum arremate registrado."/>}
 
-        {finished && withoutAward.length > 0 && <section className="overflow-hidden rounded-xl border bg-card" aria-label="Cartas sem arremate">
-          <h3 className="border-b px-4 py-3 text-base font-semibold">Cartas sem arremate</h3>
-          <ul>{withoutAward.map(card => <li key={card.id} className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5 text-sm last:border-0">
-            <span>{card.label} <StatusBadge status={card.status} kind="card"/></span>
-            <span className="flex gap-1.5">
+        {finished && withoutAward.length > 0 && <Surface flush title="Cartas sem arremate" aria-label="Cartas sem arremate">
+          <ul>{withoutAward.map(card => <li key={card.id} className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5 text-sm last:border-0">
+            <span className="flex flex-wrap items-center gap-2">{card.label} <StatusBadge status={card.status} kind="card"/></span>
+            <span className="flex flex-wrap gap-1.5">
               <Button variant="outline" size="sm" onClick={() => setAward({ card })}><Plus/> Registrar arremate</Button>
               {card.status !== "unsold" && <Button variant="ghost" size="sm" onClick={() => setRemoving(card)}>Marcar como não arrematada</Button>}
             </span>
           </li>)}</ul>
-        </section>}
+        </Surface>}
 
-        <section className="overflow-hidden rounded-xl border bg-card" aria-label="Histórico de alterações">
-          <h3 className="border-b px-4 py-3 text-base font-semibold">Histórico de alterações administrativas</h3>
+        <Surface flush title="Histórico de alterações administrativas" aria-label="Histórico de alterações">
           {audit.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma correção foi feita neste leilão.</p> : <Table>
             <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Responsável</TableHead><TableHead>Alteração</TableHead><TableHead>Antes</TableHead><TableHead>Depois</TableHead><TableHead>Motivo</TableHead></TableRow></TableHeader>
             <TableBody>{audit.map(a => <TableRow key={a.id}>
@@ -292,9 +270,8 @@ export default function AuctionDetail({ id }: { id: string }) {
               <TableCell className="whitespace-normal">{snapshotText(a.before)}</TableCell><TableCell className="whitespace-normal">{snapshotText(a.after)}</TableCell><TableCell className="max-w-64 whitespace-normal">{a.reason}</TableCell>
             </TableRow>)}</TableBody>
           </Table>}
-        </section>
-      </TabsContent>
-    </Tabs>
+        </Surface>
+      </div>}
 
     {award && <AwardDialog key={award.card.id} auctionId={id} card={award.card} runnerUp={award.runnerUp} people={people} onClose={() => setAward(null)} onDone={done}/>}
     {removing && <RemoveDialog key={removing.id} auctionId={id} card={removing} onClose={() => setRemoving(null)} onDone={done}/>}
@@ -302,7 +279,7 @@ export default function AuctionDetail({ id }: { id: string }) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Gavel className="size-4"/> {personText(shownBuyer)}</DialogTitle>
           <DialogDescription>{[shownBuyer?.name ? phoneText(shownBuyer.phone) : "", shownBuyer ? `${shownBuyer.count} ${shownBuyer.count === 1 ? "carta" : "cartas"}` : "", shownBuyer ? formatMoney(shownBuyer.total_cents) : ""].filter(Boolean).join(" · ")}</DialogDescription></DialogHeader>
-        <ul className="grid gap-1.5 text-sm">{shownBuyer?.cards.map(c => <li key={c.card_id} className="flex justify-between gap-3 border-b pb-1.5 last:border-0"><span>{c.label}{c.state && <span className="text-muted-foreground"> · {c.state}</span>}</span><b className="tabular-nums">{formatMoney(c.amount_cents)}</b></li>)}</ul>
+        <ul className="grid gap-1.5 text-sm">{shownBuyer?.cards.map(c => <li key={c.card_id} className="flex justify-between gap-3 border-b pb-1.5 last:border-0 last:pb-0"><span>{c.label}{c.state && <span className="text-muted-foreground"> · {c.state}</span>}</span><b className="tabular-nums">{formatMoney(c.amount_cents)}</b></li>)}</ul>
         <DialogFooter>{shownBuyer?.participantId && <Button asChild variant="outline"><Link href={`/equipe/clientes/${shownBuyer.participantId}`}>Abrir o cliente</Link></Button>}<Button variant="outline" onClick={() => { setBuyer(null); setTab("awards"); }}>Ver na aba Arremates</Button></DialogFooter>
       </DialogContent>
     </Dialog>
@@ -310,5 +287,5 @@ export default function AuctionDetail({ id }: { id: string }) {
       title={ask === "cancel" ? "Cancelar este leilão?" : "Voltar para rascunho?"} action={ask === "cancel" ? "Cancelar leilão" : "Voltar para rascunho"}
       description={ask === "cancel" ? (auction.status === "running" ? "O que já foi publicado continua no grupo, mas nada mais é publicado e os lances deixam de valer. Não dá para desfazer." : "A publicação programada não acontecerá. Não dá para desfazer.") : "A programação é desfeita e o leilão volta a poder ser editado. Depois é preciso programar de novo."}
       onConfirm={() => { if (ask) void lifecycle(ask); setAsk(null); }}/>
-  </main>;
+  </Page>;
 }

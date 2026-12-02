@@ -67,26 +67,42 @@ export function UploadButton({ folder, label, multiple, video, disabled, onStore
     catch (e) { onError(errorText(e)); }
     finally { setBusy(false); if (input.current) input.current.value = ""; }
   }
-  return <label className={cn("flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-input bg-muted/40 p-3 text-center text-sm font-medium text-muted-foreground hover:border-ring hover:text-foreground has-focus-visible:border-ring", (busy || disabled) && "pointer-events-none opacity-60", className)}>
+  return <label className={cn("group/upload relative flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-dashed border-input bg-muted/40 p-3 text-center text-sm font-medium text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground has-focus-visible:border-ring", (busy || disabled) && "pointer-events-none opacity-60", className)}>
+    <span className="panel-dots panel-fade-radial pointer-events-none absolute inset-0" aria-hidden="true"/>
     <input ref={input} type="file" className="sr-only" multiple={multiple} disabled={busy || disabled} accept={`image/jpeg,image/png,image/webp${video ? ",video/mp4" : ""}`} onChange={e => chosen(e.target.files)}/>
-    {busy ? <LoaderCircle className="size-5 animate-spin"/> : <ImagePlus className="size-5"/>}
-    <span>{busy ? "Enviando…" : label}</span>
+    <span className="relative flex size-9 items-center justify-center rounded-lg border bg-card shadow-sm transition-transform duration-200 group-hover/upload:-translate-y-0.5">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ImagePlus className="size-4"/>}</span>
+    <span className="relative">{busy ? "Enviando…" : label}</span>
   </label>;
 }
 /** Small preview of a stored photo (or a video marker) with a remove button. */
 export function Thumb({ url, alt, onRemove, className }: { url: string; alt: string; onRemove?: () => void; className?: string }) {
-  return <span className={cn("relative block size-24 shrink-0 overflow-hidden rounded-lg border bg-muted", className)}>
+  return <span className={cn("relative block size-24 shrink-0 overflow-hidden rounded-xl border bg-muted", className)}>
     {isVideo(url) ? <span className="flex size-full items-center justify-center text-xs font-semibold text-muted-foreground">Vídeo</span>
       /* eslint-disable-next-line @next/next/no-img-element -- stored file shown as uploaded; no optimization needed in the panel */
       : <img src={url} alt={alt} className="size-full object-cover" loading="lazy"/>}
-    {onRemove && <button type="button" onClick={onRemove} aria-label={`Remover: ${alt}`} className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-full bg-white/90 text-foreground shadow hover:bg-white"><X className="size-3.5"/></button>}
+    {onRemove && <button type="button" onClick={onRemove} aria-label={`Remover: ${alt}`} className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition-colors hover:bg-black/85"><X className="size-3.5"/></button>}
   </span>;
 }
 
 const TONES = {
-  neutral: "bg-muted text-muted-foreground", info: "bg-secondary text-secondary-foreground", live: "bg-amber-100 text-amber-900",
-  good: "bg-emerald-100 text-emerald-900", bad: "bg-red-100 text-red-900", off: "bg-slate-100 text-slate-500",
+  neutral: "border-border bg-muted text-muted-foreground [--dot:var(--muted-foreground)]",
+  info: "border-primary/25 bg-primary/10 text-primary [--dot:var(--primary)]",
+  live: "border-amber-500/30 bg-amber-500/12 text-amber-800 dark:text-amber-300 [--dot:#f59e0b]",
+  good: "border-emerald-500/30 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 [--dot:#10b981]",
+  bad: "border-red-500/30 bg-red-500/12 text-red-800 dark:text-red-300 [--dot:#ef4444]",
+  off: "border-border bg-transparent text-muted-foreground [--dot:var(--input)]",
 } as const;
+export type Tone = keyof typeof TONES;
+/** Pill with a colored dot. The "live" tone pulses, for things happening right now. */
+export function Badge({ tone = "neutral", pulse = tone === "live", className, children }: { tone?: Tone; pulse?: boolean; className?: string; children: ReactNode }) {
+  return <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap", TONES[tone], className)}>
+    <span className="relative flex size-1.5" aria-hidden="true">
+      {pulse && <span className="panel-ping absolute inset-0 rounded-full bg-(--dot)"/>}
+      <span className="relative size-1.5 rounded-full bg-(--dot)"/>
+    </span>
+    {children}
+  </span>;
+}
 const STATUS: Record<string, [string, keyof typeof TONES]> = {
   // auctions
   draft: ["Rascunho", "neutral"], scheduled: ["Programado", "info"], running: ["Em andamento", "live"], finished: ["Finalizado", "good"], cancelled: ["Cancelado", "off"],
@@ -98,9 +114,10 @@ const STATUS: Record<string, [string, keyof typeof TONES]> = {
 /** Status pill. `kind` picks the wording where auctions, cards and messages differ. */
 export function StatusBadge({ status, kind }: { status: string; kind?: "card" | "message" }) {
   const [label, tone] = STATUS[`${kind}:${status}`] ?? STATUS[status] ?? [status, "neutral"];
-  return <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap", TONES[tone])}>{label}</span>;
+  return <Badge tone={tone}>{label}</Badge>;
 }
 export const statusLabel = (status: string, kind?: "card" | "message") => (STATUS[`${kind}:${status}`] ?? STATUS[status] ?? [status])[0];
+export const statusTone = (status: string, kind?: "card" | "message"): Tone => (STATUS[`${kind}:${status}`] ?? STATUS[status] ?? [status, "neutral"])[1];
 
 /** "+55 (11) 91111-0001" */
 export const phoneText = (p: string | null | undefined) => p ? `+${p.slice(0, 2)} (${p.slice(2, 4)}) ${p.slice(4, -4)}-${p.slice(-4)}` : "";
@@ -123,7 +140,7 @@ export function Pick({ value, onChange, options, placeholder, id, className, dis
   value: string; onChange: (value: string) => void; options: readonly (readonly [string, string])[]; placeholder?: string; id?: string; className?: string; disabled?: boolean;
 }) {
   return <Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
-    <SelectTrigger id={id} className={cn("w-full bg-white", className)}><SelectValue placeholder={placeholder}/></SelectTrigger>
+    <SelectTrigger id={id} className={cn("w-full", className)}><SelectValue placeholder={placeholder}/></SelectTrigger>
     <SelectContent>{options.map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}</SelectContent>
   </Select>;
 }
@@ -135,10 +152,15 @@ export function Field({ label, htmlFor, hint, error, className, children }: { la
     {error ? <p className="text-xs text-destructive" role="alert">{error}</p> : hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
   </div>;
 }
+/** Placeholder while a page loads: shimmering blocks in the rough shape of the content. */
 export function Loading({ what = "Carregando…" }: { what?: string }) {
-  return <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin"/> {what}</p>;
+  return <div role="status" className="grid gap-4 py-2">
+    <span className="sr-only">{what}</span>
+    <div className="grid gap-3 sm:grid-cols-3" aria-hidden="true">{[0, 1, 2].map(i => <div key={i} className="panel-skeleton h-24 rounded-2xl"/>)}</div>
+    <div className="panel-skeleton h-64 rounded-2xl" aria-hidden="true"/>
+  </div>;
 }
 export function ErrorBox({ children }: { children: ReactNode }) {
-  return children ? <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert">{children}</p> : null;
+  return children ? <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-900 dark:text-red-200" role="alert">{children}</p> : null;
 }
 export const groupOptions = (groups: Group[]) => groups.map(g => [g.jid, `${g.subject} (${g.size} pessoas)`] as const);

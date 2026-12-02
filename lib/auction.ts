@@ -40,9 +40,11 @@ export function bidValues(startCents: number, incrementCents: number) {
 export function bidOptions(startCents: number, incrementCents: number) {
   return bidValues(startCents, incrementCents).map((cents, i) => i === BID_OPTIONS - 1 ? `${formatMoney(cents)} (arremate)` : formatMoney(cents));
 }
-/** Poll title: language, name, condition and the base (Liga) value. */
-export function pollTitle(card: { language: string; name: string; condition: string; baseCents: number }) {
-  return `${card.language} · ${card.name.trim().replace(/\s+/g, " ")} · ${card.condition} · Liga ${formatMoney(card.baseCents)}`;
+/** Where the base value of a card comes from: eBay for graded cards, Liga for the others. */
+export const referenceName = (kind: string) => kind === "graded" ? "eBay" : "Liga";
+/** Poll title, as in "PT · Charizard ex 223/197 (NM) - Liga R$ 120": language, name, condition and the base value. */
+export function pollTitle(card: { language: string; name: string; condition: string; baseCents: number; reference?: string }) {
+  return `${card.language} · ${card.name.trim().replace(/\s+/g, " ")} (${card.condition}) - ${card.reference ?? "Liga"} ${formatMoney(card.baseCents)}`;
 }
 
 // ---- Cards in an auction ----
@@ -51,7 +53,7 @@ export const CARD_KINDS = [["raw", "Não graduada"], ["graded", "Graduada"]] as 
 export const CARD_GRADERS = ["PSA", "BGS", "CGC"] as const;
 /** What a card needs before it can be published. Drafts may have any of these empty. */
 export type CardData = {
-  name: string; number?: string | null; collection?: string | null; language: string;
+  name: string; number?: string | null; language: string;
   kind: string; condition?: string | null; grader?: string | null; grade?: string | null;
   baseCents?: number | null; startCents?: number | null; incrementCents?: number | null;
   frontUrl?: string | null; backUrl?: string | null; mediaUrl?: string | null;
@@ -87,7 +89,7 @@ export function cardProblem(card: CardData) {
     const problem = gradeError(card.grader.trim(), card.grade ?? "");
     if (problem) return problem.charAt(0).toLowerCase() + problem.slice(1, -1);
   } else if (!CARD_CONDITIONS.some(([code]) => code === card.condition)) return "escolha a condição";
-  if (!card.baseCents) return "informe o valor base (Liga)";
+  if (!card.baseCents) return `informe o valor base (${referenceName(card.kind)})`;
   if (!card.startCents) return "informe o valor inicial";
   if (!card.incrementCents) return "informe o incremento";
   if (!card.frontUrl) return "envie a foto da frente";
@@ -95,7 +97,7 @@ export function cardProblem(card: CardData) {
 }
 /** Poll title of a complete card (same format as the hand-made card poll). */
 export function cardTitle(card: CardData) {
-  return pollTitle({ language: card.language, name: cardLabel(card), condition: cardState(card), baseCents: card.baseCents ?? 0 });
+  return pollTitle({ language: card.language, name: cardLabel(card), condition: cardState(card), baseCents: card.baseCents ?? 0, reference: referenceName(card.kind) });
 }
 
 // ---- Who wins a card ----

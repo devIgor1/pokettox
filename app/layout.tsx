@@ -16,7 +16,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR">
+    // suppressHydrationWarning: the staff area sets data-panel on this element before React loads (app/equipe/panel-theme.tsx).
+    <html lang="pt-BR" suppressHydrationWarning>
       <body className="antialiased">{children}</body>
     </html>
   );

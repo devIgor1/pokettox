@@ -1,20 +1,16 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { upload } from "@vercel/blob/client";
-import { Bot, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock3, Film, ImagePlus, ListChecks, LoaderCircle, MessageSquareText, Send, Unplug, Vote, X } from "lucide-react";
-import { reducePhoto } from "@/lib/reduce-photo";
-import { CARD_CONDITIONS, CARD_LANGUAGES, bidOptions, parseMoney, pollTitle, suggestedIncrement, formatMoney } from "@/lib/auction";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Bot, CircleAlert, CircleCheck, Send, Unplug } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { EmptyState, Notice, Page, PageHeader, Surface, Timeline, TimelineItem } from "../panel-kit";
+import { Confirm, ErrorBox, Loading } from "../panel-ui";
 
 type Status = { state: string; qr: string | null; phone: string | null; last_error: string | null; updated_at: number; online: boolean | null };
-type Group = { jid: string; subject: string; size: number; bot_is_admin: number };
 type Command = { id: string; kind: string; status: string; attempts: number; error: string | null; created_at: number; sent_at: number | null; subject: string | null; payload: { text?: string; pollId?: string; caption?: string; video?: boolean } };
-type Voter = { voter_jid: string; voter_phone: string | null; name: string | null; voted_at: number };
-type Poll = { id: string; name: string; subject: string | null; message_id: string | null; created_at: number; options: string[]; tally: { option: string; voters: Voter[] }[] };
-type Event = Voter & { poll_name: string; selected: string[] };
-type Data = { status: Status | null; groups: Group[]; storage: boolean; pollsPage: number; pollsPages: number; pollsTotal: number; outbox: Command[]; polls: Poll[]; history: Event[] };
+type Data = { status: Status | null; outbox: Command[] };
 
 const time = (ms: number) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const who = (v: Voter) => v.name || (v.voter_phone ? `+${v.voter_phone}` : "Número oculto");
 const phone = (p: string | null) => p ? `+${p.slice(0, 2)} (${p.slice(2, 4)}) ${p.slice(4, -4)}-${p.slice(-4)}` : "";
 const stateLabel: Record<string, string> = { starting: "Iniciando", qr: "Aguardando leitura do QR code", connecting: "Conectando", open: "Conectado", closed: "Desconectado (tentando de novo)", logged_out: "Número desconectado", paused: "QR code expirado" };
 const commandLabel: Record<string, string> = { pending: "Na fila", sending: "Enviando", sent: "Enviado", failed: "Falhou", cancelled: "Cancelado" };
@@ -25,180 +21,62 @@ async function post(action: string, body: unknown) {
   if (!response.ok) throw new Error(result.error || "Não foi possível enviar o comando.");
 }
 
+const ORBS = {
+  good: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  warn: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+  neutral: "border-border bg-muted text-muted-foreground",
+} as const;
+/** Round status light with the state icon; pulses while the bot is online. */
+function Orb({ tone, children }: { tone: keyof typeof ORBS; children: ReactNode }) {
+  return <span className="relative flex size-11 shrink-0 items-center justify-center">
+    {tone === "good" && <span className="panel-ping absolute inset-3 rounded-full bg-emerald-500/50" aria-hidden="true"/>}
+    <span className={cn("relative flex size-11 items-center justify-center rounded-full border [&_svg]:size-5", ORBS[tone])}>{children}</span>
+  </span>;
+}
+function CardTitle({ orb, title, children }: { orb: ReactNode; title: string; children: ReactNode }) {
+  return <div className="flex items-start gap-4">{orb}<div className="min-w-0"><h2 className="panel-display text-xl leading-snug font-semibold">{title}</h2><p className="mt-0.5 text-sm text-muted-foreground">{children}</p></div></div>;
+}
+
 function Connection({ status, onLogout }: { status: Status | null; onLogout: () => void }) {
-  if (!status) return <div className="bot-card bot-wide"><div className="section-title"><span className="section-icon"><Bot size={21}/></span><div><h2>Robô não iniciado</h2><p>Inicie o processo do robô no servidor (veja OPERACAO.md). Esta página atualiza sozinha.</p></div></div></div>;
+  if (!status) return <Surface><CardTitle orb={<Orb tone="neutral"><Bot/></Orb>} title="Robô não iniciado">Inicie o processo do robô no servidor (veja OPERACAO.md). Esta página atualiza sozinha.</CardTitle></Surface>;
   // online: true/false = the worker answered (or not) right now; null = BOT_URL/BOT_SECRET missing on the site.
   const offline = status.online === false, unknown = status.online === null;
   const switchLabel = status.state === "open" ? "Desconectar / trocar número" : status.state === "paused" ? "Gerar novo QR code" : "Trocar número (gerar novo QR code)";
-  return <div className="bot-card bot-wide">
-    <div className="section-title"><span className={`section-icon ${status.online ? "bot-ok" : "bot-warn"}`}>{status.online ? <CircleCheck size={21}/> : <CircleAlert size={21}/>}</span>
-      <div><h2>{offline ? "Robô fora do ar" : stateLabel[status.state] || status.state}</h2>
-        <p>{status.phone ? `Número do robô: ${phone(status.phone)} · ` : ""}atualizado {time(status.updated_at)}</p></div></div>
-    {offline && <p className="notice-box">O robô não está respondendo. Confira se o servidor dele está ligado. Comandos enviados agora ficam na fila até ele voltar.</p>}
-    {unknown && <p className="notice-box">Configure BOT_URL e BOT_SECRET no site para acompanhar o robô e enviar comandos na hora (veja OPERACAO.md).</p>}
-    {status.last_error && status.state !== "open" && <p className="notice-box">{status.last_error}</p>}
-    {!offline && status.state === "qr" && status.qr && <div className="bot-qr">
-      {/* eslint-disable-next-line @next/next/no-img-element -- data: URL generated by the worker */}
-      <img src={status.qr} alt="QR code para conectar o WhatsApp do robô" width={260} height={260}/>
-      <ol><li>No celular do número do robô, abra o WhatsApp.</li><li>Toque em <b>Aparelhos conectados</b> › <b>Conectar um aparelho</b>.</li><li>Aponte a câmera para este código. Ele muda a cada poucos segundos.</li></ol>
-    </div>}
-    {!offline && status.state !== "qr" && status.state !== "logged_out" && <button className="text-button bot-danger" onClick={onLogout}><Unplug size={15}/> {switchLabel}</button>}
-  </div>;
-}
-
-const MAX_FILE_MB = 16; // what is stored and sent (same limit on the server)
-const MAX_ORIGINAL_MB = 40; // a photo as chosen, before it is reduced
-const FILE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" };
-/** Sends one file from the browser straight to storage and returns its public address. */
-async function store(original: File, label: "Frente" | "Verso" | "Mídia") {
-  if (!FILE_EXT[original.type] || (label !== "Mídia" && original.type === "video/mp4")) throw new Error(`${label}: use foto JPG, PNG ou WebP${label === "Mídia" ? ", ou vídeo MP4" : ""}.`);
-  if (original.size > MAX_ORIGINAL_MB * 1024 * 1024) throw new Error(`${label}: o arquivo passa de ${MAX_ORIGINAL_MB} MB.`);
-  // Photos are shrunk here, in the browser, before going to storage (videos go as they are).
-  const file = await reducePhoto(original), ext = FILE_EXT[file.type];
-  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`${label}: ${file.type === "video/mp4" ? "o vídeo" : "o arquivo"} passa de ${MAX_FILE_MB} MB.`);
-  const name = { Frente: "frente", Verso: "verso", Mídia: "midia" }[label];
-  try { return (await upload(`cartas/${name}.${ext}`, file, { access: "public", handleUploadUrl: "/api/staff/bot/upload", contentType: file.type })).url; }
-  catch (e) {
-    const missing = e instanceof Error && /configurado/.test(e.message);
-    throw new Error(`${label}: ${missing ? "o armazenamento de fotos ainda não foi configurado (Vercel Blob)." : "não foi possível enviar o arquivo. Tente de novo."}`);
-  }
-}
-const picked = (data: FormData, name: string) => { const f = data.get(name); return f instanceof File && f.size > 0 ? f : null; };
-
-const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
-/** File tile: click or drop to choose; shows a preview of what was chosen. The native input stays in the form. */
-function FilePick({ name, label, hint, required, video }: { name: string; label: string; hint: string; required?: boolean; video?: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<{ name: string; size: number; preview: string | null } | null>(null), [over, setOver] = useState(false);
-  useEffect(() => () => { if (file?.preview) URL.revokeObjectURL(file.preview); }, [file]);
-  const show = (f: File | undefined) => setFile(f ? { name: f.name, size: f.size, preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : null } : null);
-  const clear = () => { if (input.current) input.current.value = ""; setFile(null); };
-  const accept = `image/jpeg,image/png,image/webp${video ? ",video/mp4" : ""}`;
-  return <div className={`bot-file${file ? " filled" : ""}${over ? " over" : ""}`}
-    onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-    onDrop={e => { e.preventDefault(); setOver(false); if (input.current && e.dataTransfer.files.length) { input.current.files = e.dataTransfer.files; show(e.dataTransfer.files[0]); } }}>
-    <label>
-      <input ref={input} type="file" name={name} required={required} accept={accept} onChange={e => show(e.target.files?.[0])}/>
-      {file ? <>
-        {/* eslint-disable-next-line @next/next/no-img-element -- local preview (blob: URL) of the chosen file */}
-        {file.preview ? <img src={file.preview} alt=""/> : <span className="bot-file-icon"><Film size={22}/></span>}
-        <span className="bot-file-text"><b>{label}</b><small title={file.name}>{file.name}</small><small>{fileSize(file.size)}{file.preview ? " · será reduzida" : ""} · trocar</small></span>
-      </> : <>
-        <span className="bot-file-icon">{video ? <Film size={22}/> : <ImagePlus size={22}/>}</span>
-        <span className="bot-file-text"><b>{label}</b><small>{hint}</small></span>
-      </>}
-    </label>
-    {file && <button type="button" className="bot-file-remove" onClick={clear} aria-label={`Remover arquivo: ${label}`}><X size={14}/></button>}
-  </div>;
-}
-
-/**
- * Card data → poll. Staff types the card and two amounts; the title and the 5 options are written
- * for them (and sent through hidden fields, so the form submits them like a hand-written poll).
- */
-function CardPoll() {
-  const [name, setName] = useState(""), [language, setLanguage] = useState("PT"), [condition, setCondition] = useState("NM");
-  const [base, setBase] = useState(""), [start, setStart] = useState(""), [raise, setRaise] = useState("");
-  const baseCents = parseMoney(base), startCents = parseMoney(start);
-  const suggested = startCents ? suggestedIncrement(startCents) : null;
-  const raiseCents = raise.trim() ? parseMoney(raise) : suggested;
-  const ready = Boolean(name.trim() && baseCents && startCents && raiseCents);
-  const title = ready ? pollTitle({ language, name, condition, baseCents: baseCents! }) : "";
-  const options = ready ? bidOptions(startCents!, raiseCents!) : [];
-  const invalid = (text: string, cents: number | null) => text.trim() !== "" && cents === null;
-  return <fieldset className="bot-cardpoll">
-    <legend>Enquete da carta</legend>
-    <label className="field auth-field bot-span">Nome da carta<input value={name} onChange={e => setName(e.target.value)} required maxLength={150} placeholder="Charizard ex 223/197" autoComplete="off"/></label>
-    <label className="field auth-field">Idioma<select value={language} onChange={e => setLanguage(e.target.value)}>{CARD_LANGUAGES.map(([code, label]) => <option key={code} value={code}>{code} · {label}</option>)}</select></label>
-    <label className="field auth-field">Estado<select value={condition} onChange={e => setCondition(e.target.value)}>{CARD_CONDITIONS.map(([code, label]) => <option key={code} value={code}>{code} · {label}</option>)}</select></label>
-    <label className="field auth-field">Valor base (Liga)<span className="bot-money"><i>R$</i><input value={base} onChange={e => setBase(e.target.value)} required inputMode="decimal" placeholder="120" aria-invalid={invalid(base, baseCents)} autoComplete="off"/></span></label>
-    <label className="field auth-field">Lance inicial<span className="bot-money"><i>R$</i><input value={start} onChange={e => setStart(e.target.value)} required inputMode="decimal" placeholder="50" aria-invalid={invalid(start, startCents)} autoComplete="off"/></span></label>
-    <label className="field auth-field">Aumento por lance<span className="bot-money"><i>R$</i><input value={raise} onChange={e => setRaise(e.target.value)} inputMode="decimal" placeholder={suggested ? formatMoney(suggested).slice(3) : "automático"} aria-invalid={invalid(raise, raise.trim() ? parseMoney(raise) : 1)} autoComplete="off"/></span><small>{raise.trim() ? "Valor definido por você." : suggested ? `Automático: ${formatMoney(suggested)}. Digite para mudar.` : "Deixe em branco para o valor automático."}</small></label>
-    <div className="bot-preview bot-span" aria-live="polite">
-      <small>Como vai aparecer no grupo</small>
-      {ready ? <><b>{title}</b><ol>{options.map(o => <li key={o}>{o}</li>)}</ol></> : <p>Preencha o nome e os valores para ver a enquete.</p>}
+  return <Surface bodyClassName="grid gap-4">
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <CardTitle orb={<Orb tone={status.online ? "good" : "warn"}>{status.online ? <CircleCheck/> : <CircleAlert/>}</Orb>} title={offline ? "Robô fora do ar" : stateLabel[status.state] || status.state}>
+        {status.phone ? `Número do robô: ${phone(status.phone)} · ` : ""}atualizado <span className="tabular-nums">{time(status.updated_at)}</span>
+      </CardTitle>
+      {!offline && status.state !== "qr" && status.state !== "logged_out" && <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={onLogout}><Unplug/> {switchLabel}</Button>}
     </div>
-    {/* The form reads these two like the hand-written poll fields. Empty until the card is complete, so "required" blocks sending. */}
-    <input className="bot-hidden" name="name" value={title} required readOnly tabIndex={-1} aria-hidden="true"/>
-    <textarea className="bot-hidden" name="options" value={options.join("\n")} required readOnly tabIndex={-1} aria-hidden="true"/>
-  </fieldset>;
+    {offline && <Notice tone="warn" icon={CircleAlert}>O robô não está respondendo. Confira se o servidor dele está ligado. Comandos enviados agora ficam na fila até ele voltar.</Notice>}
+    {unknown && <Notice tone="warn" icon={CircleAlert}>Configure BOT_URL e BOT_SECRET no site para acompanhar o robô e enviar comandos na hora (veja OPERACAO.md).</Notice>}
+    {status.last_error && status.state !== "open" && <Notice tone="warn" icon={CircleAlert}>{status.last_error}</Notice>}
+    {!offline && status.state === "qr" && status.qr && <div className="flex flex-wrap items-center gap-6 rounded-xl border bg-muted/40 p-5">
+      {/* White tile: the code has to stay dark on white to be read by the phone, also in the dark theme. */}
+      <span className="rounded-2xl border bg-white p-3 shadow-sm">
+        {/* eslint-disable-next-line @next/next/no-img-element -- data: URL generated by the worker */}
+        <img src={status.qr} alt="QR code para conectar o WhatsApp do robô" width={260} height={260} className="block rounded-lg"/>
+      </span>
+      <ol className="grid min-w-52 flex-1 gap-3 text-sm leading-relaxed text-muted-foreground [&_b]:font-semibold [&_b]:text-foreground">
+        {[<>No celular do número do robô, abra o WhatsApp.</>, <>Toque em <b>Aparelhos conectados</b> › <b>Conectar um aparelho</b>.</>, <>Aponte a câmera para este código. Ele muda a cada poucos segundos.</>].map((step, i) => <li key={i} className="flex gap-3">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-card text-xs font-semibold text-foreground tabular-nums" aria-hidden="true">{i + 1}</span><span>{step}</span>
+        </li>)}
+      </ol>
+    </div>}
+  </Surface>;
 }
 
-function Commands({ groups, storage, onSent }: { groups: Group[]; storage: boolean; onSent: () => void }) {
-  const [kind, setKind] = useState<"text" | "card">("text"), [group, setGroup] = useState("");
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState(""), [step, setStep] = useState(""), [round, setRound] = useState(0);
-  const groupJid = group || groups[0]?.jid || "";
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (busy) return;
-    const form = event.currentTarget, data = new FormData(form);
-    setBusy(true); setError(""); setDone("");
-    try {
-      if (kind === "text") await post("text", { groupJid, text: data.get("text"), mentionAll: data.get("mentionAll") === "on" });
-      else {
-        const poll = { name: data.get("name"), options: String(data.get("options") || "").split("\n").map(o => o.trim()).filter(Boolean) };
-        if (!poll.name || poll.options.length < 2) throw new Error("Confira o nome da carta e os valores: use só números, como 50 ou 12,50.");
-        else {
-          // Files go to storage first; the command only carries their addresses.
-          const urls: Record<string, string> = {};
-          for (const [name, label] of [["front", "Frente"], ["back", "Verso"], ["media", "Mídia"]] as const) {
-            const file = picked(data, name);
-            if (!file) continue;
-            setStep(`Enviando arquivo: ${label.toLowerCase()}…`);
-            urls[name] = await store(file, label);
-          }
-          setStep("Colocando na fila…");
-          await post("card", { groupJid, caption: data.get("caption"), ...urls, ...poll });
-        }
-      }
-      form.reset(); setRound(r => r + 1); setDone(kind === "card" ? "Enquete na fila. O robô envia as fotos e, por último, a enquete." : "Comando na fila. O robô envia em alguns segundos."); onSent();
-    } catch (e) { setError(e instanceof Error ? e.message : "Tente novamente."); } finally { setBusy(false); setStep(""); }
-  }
-  return <div className="bot-card bot-wide">
-    <div className="section-title"><span className="section-icon"><Send size={21}/></span><div><h2>Enviar teste</h2><p>Use um grupo de teste antes de operar no grupo de leilões.</p></div></div>
-    {groups.length === 0 ? <p className="member-empty">O robô ainda não está em nenhum grupo. Adicione o número dele a um grupo de teste.</p> : <form className="auth-form bot-form" onSubmit={submit}>
-      <label className="field auth-field">Grupo<select value={groupJid} onChange={e => setGroup(e.target.value)}>{groups.map(g => <option key={g.jid} value={g.jid}>{g.subject} ({g.size} pessoas){g.bot_is_admin ? " · robô é admin" : ""}</option>)}</select></label>
-      <div className="bot-tabs" role="radiogroup" aria-label="Tipo de envio">
-        <button type="button" role="radio" aria-checked={kind === "text"} className={kind === "text" ? "active" : ""} onClick={() => setKind("text")}><MessageSquareText size={15}/> Mensagem</button>
-        <button type="button" role="radio" aria-checked={kind === "card"} className={kind === "card" ? "active" : ""} onClick={() => setKind("card")}><Vote size={15}/> Enquete</button>
-      </div>
-      {kind === "text" ? <>
-        <label className="field auth-field">Mensagem<textarea name="text" required maxLength={4000} rows={4}/></label>
-        <label className="member-check"><input type="checkbox" name="mentionAll"/><span>Marcar todos do grupo</span></label>
-      </> : <>
-        {kind === "card" && !storage && <p className="notice-box">Para enviar fotos, falta conectar o armazenamento de arquivos (Vercel Blob) e configurar BLOB_READ_WRITE_TOKEN. Veja OPERACAO.md.</p>}
-        {kind === "card" && <>
-          <div className="bot-files">
-            <FilePick key={`front-${round}`} name="front" label="Frente" hint="Foto · obrigatória" required/>
-            <FilePick key={`back-${round}`} name="back" label="Verso" hint="Foto · opcional"/>
-            <FilePick key={`media-${round}`} name="media" label="Mídia extra" hint="Foto ou vídeo · opcional" video/>
-          </div>
-          <p className="member-small">O robô publica nesta ordem: frente, verso, mídia extra e, por último, a enquete. Fotos em JPG, PNG ou WebP são reduzidas automaticamente antes do envio; vídeo em MP4, até {MAX_FILE_MB} MB.</p>
-          <CardPoll key={`poll-${round}`}/>
-          <label className="field auth-field">Observações (opcional, vão junto da foto da frente)<textarea name="caption" maxLength={1000} rows={3} placeholder="Ex.: coleção, número, detalhes do estado"/></label>
-        </>}
-      </>}
-      {error && <p className="error-box" role="alert">{error}</p>}
-      {done && <p className="auth-success" role="status"><CircleCheck size={16}/> {done}</p>}
-      <button className="primary-button" disabled={busy || !groupJid || (kind === "card" && !storage)}>{busy ? <LoaderCircle className="spin" size={17}/> : <Send size={17}/>} {step || "Colocar na fila"}</button>
-    </form>}
-  </div>;
-}
-
-type View = "polls" | "history" | "queue";
-const VIEWS: [View, string, typeof ListChecks, string][] = [
-  ["polls", "Enquetes recentes", ListChecks, "Voto atual de cada pessoa. Atualiza a cada 4 segundos."],
-  ["history", "Histórico de votos", Clock3, "Toda mudança de voto fica registrada, inclusive votos removidos."],
-  ["queue", "Fila de envio", Send, "Últimos comandos enviados ao robô."],
-];
+const QUEUE_TONE: Record<string, "good" | "bad" | "live"> = { sent: "good", failed: "bad", sending: "live" };
 
 export default function BotPanel() {
-  const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [page, setPage] = useState(1), [view, setView] = useState<View>("polls");
+  const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [asking, setAsking] = useState(false);
   const load = useCallback(async () => {
-    const response = await fetch(`/api/staff/bot?pollsPage=${page}`, { cache: "no-store" });
+    const response = await fetch("/api/staff/bot", { cache: "no-store" });
     if (response.status === 401) { setError("Sua sessão terminou. Entre novamente."); return; }
     if (!response.ok) throw new Error();
     setData(await response.json() as Data); setError("");
-  }, [page]);
+  }, []);
   useEffect(() => {
     let live = true;
     const tick = () => load().catch(() => { if (live) setError("Não foi possível atualizar. Tentando de novo…"); });
@@ -206,48 +84,21 @@ export default function BotPanel() {
     return () => { live = false; clearTimeout(first); clearInterval(timer); };
   }, [load]);
   async function logout() {
-    if (!window.confirm("Desconectar o número do robô? A sessão atual será apagada e aparecerá um novo QR code para conectar este ou outro número.")) return;
     try { await post("logout", {}); } catch (e) { setError(e instanceof Error ? e.message : "Tente novamente."); }
   }
-  return <main className="staff-shell">
-    <div className="eyebrow"><span/> ÁREA DA EQUIPE</div>
-    <h1>Robô do <span>WhatsApp</span></h1>
-    {error && <p className="error-box" role="alert">{error}</p>}
-    {!data ? <p className="member-loading"><LoaderCircle className="spin" size={18}/> Carregando…</p> : <div className="bot-grid">
-      <Connection status={data.status} onLogout={logout}/>
-      <Commands groups={data.groups} storage={data.storage} onSent={() => { load().catch(() => {}); }}/>
-      <section className="bot-card bot-wide" aria-label="Acompanhamento">
-        <div className="bot-tabs bot-views" role="tablist" aria-label="O que acompanhar">
-          {VIEWS.map(([id, label, Icon]) => <button key={id} type="button" role="tab" id={`view-${id}`} aria-selected={view === id} aria-controls="view-panel" className={view === id ? "active" : ""} onClick={() => setView(id)}>
-            <Icon size={15}/> {label}{id === "polls" && data.pollsTotal > 0 ? <small>{data.pollsTotal}</small> : null}
-          </button>)}
-        </div>
-        <div role="tabpanel" id="view-panel" aria-labelledby={`view-${view}`} className="bot-view">
-          <p className="bot-view-hint">{VIEWS.find(v => v[0] === view)?.[3]}</p>
-          {view === "polls" && <>
-            {data.polls.length === 0 ? <p className="member-empty">Nenhuma enquete enviada ainda.</p> : data.polls.map(p => <article key={p.id} className="bot-poll">
-              <header><strong>{p.name}</strong><span>{p.subject || "grupo"} · {p.message_id ? `enviada ${time(p.created_at)}` : "na fila"}</span></header>
-              <ul>{p.tally.map(t => <li key={t.option}><span className="bot-option">{t.option}</span><b>{t.voters.length}</b><span className="bot-voters">{t.voters.map(who).join(", ")}</span></li>)}</ul>
-            </article>)}
-            {data.pollsPages > 1 && <nav className="bot-pager" aria-label="Páginas de enquetes">
-              <button type="button" className="secondary-button" disabled={data.pollsPage <= 1} onClick={() => setPage(data.pollsPage - 1)}><ChevronLeft size={16}/> Mais recentes</button>
-              <span aria-live="polite">Página {data.pollsPage} de {data.pollsPages}</span>
-              <button type="button" className="secondary-button" disabled={data.pollsPage >= data.pollsPages} onClick={() => setPage(data.pollsPage + 1)}>Mais antigas <ChevronRight size={16}/></button>
-            </nav>}
-          </>}
-          {view === "history" && <>
-            {data.history.length === 0 ? <p className="member-empty">Nenhum voto recebido ainda.</p> : <ol className="bot-history">{data.history.map((h, i) => <li key={i} className={h.selected.length ? "" : "removed"}>
-              <time>{time(h.voted_at)}</time><span><b>{who(h)}</b> {h.selected.length ? <>votou em <b>{h.selected.join(", ")}</b></> : <b>removeu o voto</b>} · {h.poll_name}</span>
-            </li>)}</ol>}
-          </>}
-          {view === "queue" && <>
-            {data.outbox.length === 0 ? <p className="member-empty">Nada na fila.</p> : <ol className="bot-history">{data.outbox.map(c => <li key={c.id} className={c.status === "failed" ? "removed" : ""}>
-              <time>{time(c.sent_at || c.created_at)}</time>
-              <span><b>{commandLabel[c.status] || c.status}</b> · {c.kind === "poll" ? "enquete" : c.kind === "logout" ? "desconectar" : c.kind === "image" ? (c.payload.video ? "vídeo" : "foto") : "mensagem"}{c.subject ? ` em ${c.subject}` : ""}{c.payload.text || c.payload.caption ? ` — “${(c.payload.text || c.payload.caption || "").slice(0, 60)}”` : ""}{c.error ? ` · ${c.error}` : ""}</span>
-            </li>)}</ol>}
-          </>}
-        </div>
-      </section>
-    </div>}
-  </main>;
+  return <Page>
+    <PageHeader title="Robô do WhatsApp" description="Conexão do número que publica os leilões e as mensagens nos grupos. Enquetes, lances e votos ficam dentro de cada leilão."/>
+    <ErrorBox>{error}</ErrorBox>
+    {!data ? <Loading/> : <>
+      <Connection status={data.status} onLogout={() => setAsking(true)}/>
+      {/* The warning strip of the panel links here when a publication fails. */}
+      <Surface title="Fila de envio" note="Últimos comandos enviados ao robô.">
+        {data.outbox.length === 0 ? <EmptyState inset icon={Send} title="Nada na fila."/> : <div className="max-h-[420px] overflow-auto p-1 pr-2"><Timeline>{data.outbox.map(c => <TimelineItem key={c.id} time={time(c.sent_at || c.created_at)} tone={QUEUE_TONE[c.status] ?? "neutral"}>
+          <span className={c.status === "failed" ? "text-red-800 dark:text-red-300" : undefined}><b className="font-semibold">{commandLabel[c.status] || c.status}</b> · {c.kind === "poll" ? "enquete" : c.kind === "logout" ? "desconectar" : c.kind === "image" ? (c.payload.video ? "vídeo" : "foto") : "mensagem"}{c.subject ? ` em ${c.subject}` : ""}{c.payload.text || c.payload.caption ? ` — “${(c.payload.text || c.payload.caption || "").slice(0, 60)}”` : ""}{c.error ? ` · ${c.error}` : ""}</span>
+        </TimelineItem>)}</Timeline></div>}
+      </Surface>
+    </>}
+    <Confirm open={asking} onOpenChange={setAsking} destructive title="Desconectar o número do robô?" action="Desconectar" onConfirm={() => void logout()}
+      description="A sessão atual será apagada e aparecerá um novo QR code para conectar este ou outro número."/>
+  </Page>;
 }
