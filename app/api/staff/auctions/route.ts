@@ -29,7 +29,7 @@ const text = (max: number) => z.string().trim().max(max, "Campo muito longo.");
 const photo = z.string().max(600).refine(storedMediaUrl, "Envie o arquivo de novo.").refine(url => !isVideoUrl(url), "Use uma foto.");
 const cents = z.number().int().positive().max(100_000_000).nullable().default(null);
 const cardSchema = z.object({
-  id: z.string().uuid(), name: text(150).default(""), number: text(40).default(""), collection: text(120).default(""),
+  id: z.string().uuid(), name: text(150).default(""), number: text(40).default(""),
   language: z.string().refine(v => CARD_LANGUAGES.some(([code]) => code === v), "Idioma inválido.").default("PT"),
   kind: z.enum(["raw", "graded"]).default("raw"),
   condition: z.string().refine(v => CARD_CONDITIONS.some(([code]) => code === v), "Condição inválida.").nullable().default(null),
@@ -76,9 +76,9 @@ export async function POST(req: Request) {
       db().prepare(`DELETE FROM auction_cards WHERE auction_id=? AND ${draft}`).bind(id, id),
       ...input.cards.map((c, position) => {
         const graded = c.kind === "graded";
-        return db().prepare(`INSERT INTO auction_cards (id,auction_id,position,name,number,collection,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,media_url,status,created_at,updated_at)
-          SELECT ?,?,?::int,?,?,?,?,?,?,?,?,?::int,?::int,?::int,?,?,?,'pending',?::bigint,?::bigint WHERE ${draft}`)
-          .bind(c.id, id, position, c.name, c.number || null, c.collection || null, c.language, c.kind,
+        return db().prepare(`INSERT INTO auction_cards (id,auction_id,position,name,number,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,media_url,status,created_at,updated_at)
+          SELECT ?,?,?::int,?,?,?,?,?,?,?,?::int,?::int,?::int,?,?,?,'pending',?::bigint,?::bigint WHERE ${draft}`)
+          .bind(c.id, id, position, c.name, c.number || null, c.language, c.kind,
             graded ? null : c.condition, graded ? c.grader || null : null, graded && c.grade ? normalGrade(c.grade) : null,
             c.baseCents, c.startCents, c.incrementCents, c.frontUrl, c.backUrl, c.mediaUrl, now, now, id);
       }),

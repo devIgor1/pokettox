@@ -193,7 +193,7 @@ try {
     assert.deepEqual(a.bidOptions(5000, 500), ['R$ 50', 'R$ 55', 'R$ 60', 'R$ 65', 'R$ 70 (arremate)']);
     assert.equal(a.suggestedIncrement(1500), 100); assert.equal(a.suggestedIncrement(5000), 200); assert.equal(a.suggestedIncrement(12000), 500);
     const title = a.pollTitle({ language: 'PT', name: '  Charizard  ex 223/197 ', condition: 'NM', baseCents: 12000 });
-    assert.equal(title, 'PT · Charizard ex 223/197 · NM · Liga R$ 120');
+    assert.equal(title, 'PT · Charizard ex 223/197 (NM) - Liga R$ 120');
     assert.equal(m.shared.pollOptionsError(title, a.bidOptions(5000, 500)), null, 'what the form writes is a valid poll');
     assert.equal(m.shared.pollOptionsError(a.pollTitle({ language: 'JP', name: 'x'.repeat(150), condition: 'HP', baseCents: 99999999 }), a.bidOptions(100000000, 100000000)), null, 'longest inputs still fit');
   }

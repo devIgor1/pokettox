@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  CARD_CONDITIONS, CARD_GRADERS, CARD_KINDS, CARD_LANGUAGES, bidOptions, cardLabel, cardProblem, cardState, cardTitle, formatMoney, gradeError, parseMoney, suggestedIncrement, type CardData,
+  CARD_CONDITIONS, CARD_GRADERS, CARD_KINDS, CARD_LANGUAGES, bidOptions, cardLabel, cardProblem, cardState, cardTitle, formatMoney, gradeError, parseMoney, referenceName, suggestedIncrement, type CardData,
 } from "@/lib/auction";
 import { DEFAULT_END_TIME, spParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ type Form = { name: string; groupJid: string; date: string; time: string; endTim
 type Loaded = {
   groups: Group[]; storage: boolean;
   auction?: { id: string; name: string; status: string; chat_jid: string | null; starts_at: number | null; ends_at: number | null; spoilers: string[]; notify_reminder: number; notify_buyout: number; notify_results: number };
-  cards?: { id: string; name: string; number: string | null; collection: string | null; language: string; kind: string; condition: string | null; grader: string | null; grade: string | null;
+  cards?: { id: string; name: string; number: string | null; language: string; kind: string; condition: string | null; grader: string | null; grade: string | null;
     base_cents: number | null; start_cents: number | null; increment_cents: number | null; front_url: string | null; back_url: string | null; media_url: string | null }[];
 };
 const MAX_SPOILERS = 10, MAX_CARDS = 200;
@@ -61,9 +61,8 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Nome" htmlFor="card-name" className="sm:col-span-2"><Input id="card-name" value={c.name} maxLength={150} onChange={e => set({ name: e.target.value })} placeholder="Charizard ex" autoComplete="off"/></Field>
         <Field label="Numeração" htmlFor="card-number"><Input id="card-number" value={c.number ?? ""} maxLength={40} onChange={e => set({ number: e.target.value })} placeholder="223/197" autoComplete="off"/></Field>
-        <Field label="Coleção" htmlFor="card-collection"><Input id="card-collection" value={c.collection ?? ""} maxLength={120} onChange={e => set({ collection: e.target.value })} placeholder="Obsidiana em Chamas" autoComplete="off"/></Field>
         <Field label="Idioma" htmlFor="card-language"><Pick id="card-language" value={c.language} onChange={language => set({ language })} options={CARD_LANGUAGES.map(([code, label]) => [code, `${code} · ${label}`] as const)}/></Field>
-        <Field label="Tipo de carta">
+        <Field label="Tipo de carta" className="sm:col-span-2">
           <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/60 p-1" role="radiogroup" aria-label="Tipo de carta">
             {CARD_KINDS.map(([kind, label]) => <button key={kind} type="button" role="radio" aria-checked={c.kind === kind} onClick={() => set({ kind })}
               className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors", c.kind === kind ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
@@ -81,7 +80,7 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
             <Input id="card-grade" value={c.grade ?? ""} maxLength={5} inputMode="decimal" onChange={e => set({ grade: e.target.value })} placeholder="9,5" autoComplete="off" aria-invalid={Boolean(gradeProblem)}/>
           </Field>
         </>}
-        <Field label="Valor base (Liga)" htmlFor="card-base" error={bad(base, baseCents)}><Input id="card-base" value={base} onChange={e => setBase(e.target.value)} inputMode="decimal" placeholder="120" autoComplete="off"/></Field>
+        <Field label={`Valor base (${referenceName(c.kind)})`} htmlFor="card-base" error={bad(base, baseCents)}><Input id="card-base" value={base} onChange={e => setBase(e.target.value)} inputMode="decimal" placeholder="120" autoComplete="off"/></Field>
         <Field label="Valor inicial" htmlFor="card-start" error={bad(start, startCents)}><Input id="card-start" value={start} onChange={e => setStart(e.target.value)} inputMode="decimal" placeholder="50" autoComplete="off"/></Field>
         <Field label="Incremento por lance" htmlFor="card-raise" className="sm:col-span-2" error={bad(raise, raise.trim() ? parseMoney(raise) : 1)}
           hint={raise.trim() ? "Valor definido por você." : suggested ? `Automático: ${formatMoney(suggested)}. Digite para mudar.` : "Deixe em branco para o valor automático."}>
@@ -112,7 +111,7 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
   </Dialog>;
 }
 
-const blankCard = (): Card => ({ id: crypto.randomUUID(), name: "", number: "", collection: "", language: "PT", kind: "raw", condition: "NM", grader: null, grade: null, baseCents: null, startCents: null, incrementCents: null, frontUrl: null, backUrl: null, mediaUrl: null });
+const blankCard = (): Card => ({ id: crypto.randomUUID(), name: "", number: "", language: "PT", kind: "raw", condition: "NM", grader: null, grade: null, baseCents: null, startCents: null, incrementCents: null, frontUrl: null, backUrl: null, mediaUrl: null });
 
 function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Form; groups: Group[]; storage: boolean }) {
   const router = useRouter();
@@ -239,11 +238,11 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
             index={<><GripVertical className="size-3.5 text-white/60" aria-hidden="true"/>{i + 1}</>}
             image={{ src: card.frontUrl, alt: `Frente de ${label}`, fit: "contain" }} placeholder="Sem foto"
             pill={problem ? <CoverPill tone="live" pulse={false}>Incompleta</CoverPill> : undefined}
-            title={cardLabel(card) || "Carta sem nome"} meta={[card.collection, card.language, cardState(card)].filter(Boolean).join(" · ")}
+            title={cardLabel(card) || "Carta sem nome"} meta={[card.language, cardState(card)].filter(Boolean).join(" · ")}
             figures={[
               { label: "Inicial", value: card.startCents ? formatMoney(card.startCents) : "—", muted: !card.startCents },
               { label: "Incremento", value: card.incrementCents ? `+${formatMoney(card.incrementCents)}` : "—", muted: !card.incrementCents },
-              { label: "Liga", value: card.baseCents ? formatMoney(card.baseCents) : "—", end: true, muted: !card.baseCents },
+              { label: referenceName(card.kind), value: card.baseCents ? formatMoney(card.baseCents) : "—", end: true, muted: !card.baseCents },
             ]}
             footer={<>
               <span className="flex">
@@ -299,7 +298,7 @@ export default function AuctionEditor({ id }: { id?: string }) {
     date: start.date, time: start.time, endTime: auction?.ends_at ? spParts(auction.ends_at).time : DEFAULT_END_TIME, spoilers: auction?.spoilers ?? [],
     notifyReminder: auction ? auction.notify_reminder === 1 : true, notifyBuyout: auction ? auction.notify_buyout === 1 : true, notifyResults: auction ? auction.notify_results === 1 : true,
     cards: (id ? data.cards ?? [] : []).map(c => ({
-      id: c.id, name: c.name, number: c.number ?? "", collection: c.collection ?? "", language: c.language, kind: c.kind, condition: c.condition, grader: c.grader, grade: c.grade,
+      id: c.id, name: c.name, number: c.number ?? "", language: c.language, kind: c.kind, condition: c.condition, grader: c.grader, grade: c.grade,
       baseCents: c.base_cents, startCents: c.start_cents, incrementCents: c.increment_cents, frontUrl: c.front_url, backUrl: c.back_url, mediaUrl: c.media_url,
     })),
   };

@@ -86,7 +86,9 @@ try {
   assert.equal(rules.gradeError('PSA', '9'), null); assert.equal(rules.gradeError('PSA', '8,5'), null);
   assert.ok(rules.gradeError('PSA', '9.5'), 'PSA has no 9.5'); assert.equal(rules.gradeError('BGS', '9.5'), null); assert.equal(rules.gradeError('CGC', '9.5'), null);
   assert.ok(rules.gradeError('BGS', '9.3')); assert.equal(rules.gradeError('ACE', '9.3'), null); assert.ok(rules.gradeError('PSA', '11')); assert.ok(rules.gradeError('PSA', 'dez'));
-  assert.equal(rules.cardTitle({ name: 'Charizard ex', number: '223/197', language: 'PT', kind: 'graded', grader: 'BGS', grade: '9.5', baseCents: 120000 }), 'PT · Charizard ex 223/197 · BGS 9.5 · Liga R$ 1.200');
+  assert.equal(rules.cardTitle({ name: 'Charizard ex', number: '223/197', language: 'PT', kind: 'graded', grader: 'BGS', grade: '9.5', baseCents: 120000 }), 'PT · Charizard ex 223/197 (BGS 9.5) - eBay R$ 1.200', 'a graded card quotes eBay');
+  assert.equal(rules.cardTitle({ name: 'Charizard ex', number: '223/197', language: 'PT', kind: 'raw', condition: 'NM', baseCents: 120000 }), 'PT · Charizard ex 223/197 (NM) - Liga R$ 1.200', 'a raw card quotes Liga');
+  assert.match(rules.cardProblem({ name: 'Mew', language: 'PT', kind: 'graded', grader: 'PSA', grade: '9' }), /eBay/); assert.match(rules.cardProblem({ name: 'Mew', language: 'PT', kind: 'raw', condition: 'NM' }), /Liga/);
   const opts = rules.bidOptions(5000, 500);
   const bid = (voterKey, option, votedAt, id = `${voterKey}${votedAt}`) => ({ id, voterKey, selected: option === null ? [] : [opts[option]], votedAt });
   assert.equal(rules.standing(opts, [], null).leader, null);
@@ -101,7 +103,7 @@ try {
 
   // ---------- draft ----------
   const tomorrow = time.spParts(Date.now() + 24 * 3600_000).date;
-  const card = (name, extra = {}) => ({ id: randomUUID(), name, number: '001/100', collection: 'Base', language: 'PT', kind: 'raw', condition: 'NM', baseCents: 12000, startCents: 5000, incrementCents: 500, frontUrl: blob(`cartas/${name}-f.jpg`), backUrl: blob(`cartas/${name}-v.jpg`), ...extra });
+  const card = (name, extra = {}) => ({ id: randomUUID(), name, number: '001/100', language: 'PT', kind: 'raw', condition: 'NM', baseCents: 12000, startCents: 5000, incrementCents: 500, frontUrl: blob(`cartas/${name}-f.jpg`), backUrl: blob(`cartas/${name}-v.jpg`), ...extra });
   const cards = [card('Pikachu'), card('Mew', { kind: 'graded', condition: null, grader: 'PSA', grade: '9', backUrl: null }), card('Eevee'), card('Onix', { frontUrl: null })];
   globalThis.botTestAdmin = null;
   assert.equal((await save({ name: 'x' })).status, 401, 'staff only');
@@ -147,8 +149,8 @@ try {
   assert.equal(await m.engine.nextAuctionEventAt(), startsAt);
   await drain(wa, startsAt + 1000);
   assert.deepEqual(wa.sent.map(s => s.kind), ['image', 'image', 'image', 'poll', 'image', 'image', 'poll', 'image', 'image', 'poll']);
-  assert.equal(wa.sent[0].caption, 'Leilão de quinta'); assert.equal(wa.sent[2].caption, 'Mew 001/100 · Base · PSA 9');
-  assert.equal(wa.sent[3].poll.name, 'PT · Mew 001/100 · PSA 9 · Liga R$ 120');
+  assert.equal(wa.sent[0].caption, 'Leilão de quinta'); assert.equal(wa.sent[2].caption, 'Mew 001/100 · PSA 9');
+  assert.equal(wa.sent[3].poll.name, 'PT · Mew 001/100 (PSA 9) - eBay R$ 120');
   assert.deepEqual(wa.sent[3].poll.values, ['R$ 50', 'R$ 55', 'R$ 60', 'R$ 65', 'R$ 70 (arremate)']);
   await m.engine.settleAuctions(startsAt + 2000);
   view = await detail(id);
@@ -210,7 +212,7 @@ try {
   assert.deepEqual([view.cards[1].runner_up.person.name, view.cards[1].runner_up.amount_cents], ['Bia', 6000]);
   assert.equal(view.cards[2].runner_up, null);
   const sheet = await (await m.exportSheet(new Request(`${origin}/api/staff/auctions/${id}/export`), { params: Promise.resolve({ id, action: 'export' }) })).text();
-  assert.match(sheet, /"1";"Mew 001\/100";"Base";"PT";"PSA 9";"50,00";"4";"Arrematada";"Caio";"'\+5511911110003";"70,00"/);
+  assert.match(sheet, /"1";"Mew 001\/100";"PT";"PSA 9";"50,00";"4";"Arrematada";"Caio";"'\+5511911110003";"70,00"/);
   assert.match(sheet, /"3";"Eevee 001\/100";.*"Não arrematada";"";"";""/);
   // A copy starts as a draft with the same cards and no dates.
   const copied = await act(id, 'duplicate');
@@ -350,7 +352,8 @@ try {
   const imported = importer.importCards('Nome;Número;Coleção;Idioma;Tipo;Condição;Graduadora;Nota;Valor base;Valor inicial;Incremento\r\n'
     + '"Charizard; ex";223/197;Obsidiana;pt;raw;nm;;;1.200,00;500;50\r\nPikachu;025/165;151;JP;graduada;;PSA;9,5;400;150;\r\n;sem nome;;;;;;;;;\r\nMew;;;XX;;;;;;;\r\nOnix;;;EN;;ruim;;;;;\r\nAbra;;;EN;;;;;dez;;\r\nEevee;;;;;;;;;;\r\n');
   assert.deepEqual(imported.cards.map(c => c.name), ['Charizard; ex', 'Pikachu', 'Eevee']);
-  assert.deepEqual(imported.cards[0], { name: 'Charizard; ex', number: '223/197', collection: 'Obsidiana', language: 'PT', kind: 'raw', condition: 'NM', grader: null, grade: null, baseCents: 120000, startCents: 50000, incrementCents: 5000 });
+  assert.deepEqual(imported.cards[0], { name: 'Charizard; ex', number: '223/197', language: 'PT', kind: 'raw', condition: 'NM', grader: null, grade: null, baseCents: 120000, startCents: 50000, incrementCents: 5000 }, 'the "Coleção" column of older spreadsheets is ignored');
+  assert.equal(importer.importCards('nome;graduadora;nota;ebay\nMew;PSA;9;400').cards[0].baseCents, 40000, 'the base value may come in an "eBay" column');
   assert.deepEqual([imported.cards[1].kind, imported.cards[1].grader, imported.cards[1].grade, imported.cards[1].condition, imported.cards[1].incrementCents], ['graded', 'PSA', '9.5', null, 500]);
   assert.equal(imported.problems.length, 4); assert.match(imported.problems[0], /Linha 4: sem nome/); assert.match(imported.problems[1], /Linha 5 \(Mew\): idioma "XX"/);
   assert.equal(importer.importCards('nome,idioma\nBulbasaur,EN').cards[0].language, 'EN', 'comma-separated files work too');

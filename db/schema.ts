@@ -168,12 +168,13 @@ export const auctionCards = pgTable("auction_cards", {
   id: text("id").primaryKey(),
   auctionId: text("auction_id").notNull().references(() => auctions.id, { onDelete: "cascade" }),
   position: integer("position").notNull(), // publication order (drag and drop)
-  name: text("name").notNull(), number: text("number"), collection: text("collection"),
+  name: text("name").notNull(), number: text("number"),
+  collection: text("collection"), // no longer filled in or shown; kept so older cards do not lose data
   language: text("language").notNull(),
   kind: text("kind").notNull().default("raw"), // raw | graded
   condition: text("condition"), // raw only (see CARD_CONDITIONS)
   grader: text("grader"), grade: text("grade"), // graded only; the grade is text so "9.5" stays exact
-  baseCents: integer("base_cents"), // Liga reference value, shown in the poll title
+  baseCents: integer("base_cents"), // reference value shown in the poll title: eBay for graded cards, Liga for the others
   startCents: integer("start_cents"), incrementCents: integer("increment_cents"),
   frontUrl: text("front_url"), backUrl: text("back_url"), mediaUrl: text("media_url"),
   pollId: text("poll_id").unique().references(() => polls.id), // set when the card is queued for publication

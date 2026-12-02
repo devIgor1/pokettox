@@ -1,16 +1,16 @@
 // Cards from a spreadsheet (CSV) into an auction draft. Pure functions, used in the browser.
 import { CARD_CONDITIONS, CARD_LANGUAGES, normalGrade, parseMoney, suggestedIncrement } from "./auction";
 
-export const IMPORT_COLUMNS = ["nome", "numeracao", "colecao", "idioma", "tipo", "condicao", "graduadora", "nota", "valor_base", "valor_inicial", "incremento"] as const;
+export const IMPORT_COLUMNS = ["nome", "numeracao", "idioma", "tipo", "condicao", "graduadora", "nota", "valor_base", "valor_inicial", "incremento"] as const;
 /** Example file offered for download: the header and two lines showing a raw and a graded card. */
 export const IMPORT_TEMPLATE = "﻿" + [IMPORT_COLUMNS.join(";"),
-  "Charizard ex;223/197;Obsidiana em Chamas;PT;raw;NM;;;1200;500;50",
-  "Pikachu;025/165;151;JP;graduada;;PSA;9;400;150;",
+  "Charizard ex;223/197;PT;raw;NM;;;1200;500;50",
+  "Pikachu;025/165;JP;graduada;;PSA;9;400;150;",
 ].join("\r\n");
 export const IMPORT_MAX_ROWS = 200;
 
 export type ImportedCard = {
-  name: string; number: string; collection: string; language: string; kind: "raw" | "graded"; condition: string | null; grader: string | null; grade: string | null;
+  name: string; number: string; language: string; kind: "raw" | "graded"; condition: string | null; grader: string | null; grade: string | null;
   baseCents: number | null; startCents: number | null; incrementCents: number | null;
 };
 
@@ -38,10 +38,12 @@ export function parseCsv(text: string) {
 }
 
 const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
-// Header names people actually type, mapped to the column they mean.
+// Header names people actually type, mapped to the column they mean. Other columns (such as the
+// "colecao" of older spreadsheets) are ignored.
 const ALIASES: Record<string, typeof IMPORT_COLUMNS[number]> = {
-  nome: "nome", carta: "nome", numeracao: "numeracao", numero: "numeracao", colecao: "colecao", expansao: "colecao", idioma: "idioma", lingua: "idioma",
-  tipo: "tipo", condicao: "condicao", estado: "condicao", graduadora: "graduadora", nota: "nota", valorbase: "valor_base", liga: "valor_base", valorliga: "valor_base",
+  nome: "nome", carta: "nome", numeracao: "numeracao", numero: "numeracao", idioma: "idioma", lingua: "idioma",
+  tipo: "tipo", condicao: "condicao", estado: "condicao", graduadora: "graduadora", nota: "nota",
+  valorbase: "valor_base", liga: "valor_base", valorliga: "valor_base", ebay: "valor_base", valorebay: "valor_base",
   valorinicial: "valor_inicial", lanceinicial: "valor_inicial", inicial: "valor_inicial", incremento: "incremento", aumento: "incremento",
 };
 
@@ -73,7 +75,7 @@ export function importCards(text: string) {
     }
     if (bad) { fail(bad); continue; }
     cards.push({
-      name, number: get("numeracao").slice(0, 40), collection: get("colecao").slice(0, 120), language, kind,
+      name, number: get("numeracao").slice(0, 40), language, kind,
       condition: kind === "raw" ? condition : null, grader: kind === "graded" ? grader || null : null, grade: kind === "graded" && get("nota") ? normalGrade(get("nota")).slice(0, 5) : null,
       baseCents: money.valor_base, startCents: money.valor_inicial,
       incrementCents: money.incremento ?? (money.valor_inicial ? suggestedIncrement(money.valor_inicial) : null),

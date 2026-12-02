@@ -25,13 +25,13 @@ export type AuctionRow = {
   notify_reminder: number; notify_buyout: number; notify_results: number;
 };
 export type CardRow = {
-  id: string; auction_id: string; position: number; name: string; number: string | null; collection: string | null; language: string;
+  id: string; auction_id: string; position: number; name: string; number: string | null; language: string;
   kind: string; condition: string | null; grader: string | null; grade: string | null;
   base_cents: number | null; start_cents: number | null; increment_cents: number | null;
   front_url: string | null; back_url: string | null; media_url: string | null; poll_id: string | null; status: string;
 };
 export const cardData = (c: CardRow): CardData => ({
-  name: c.name, number: c.number, collection: c.collection, language: c.language, kind: c.kind, condition: c.condition,
+  name: c.name, number: c.number, language: c.language, kind: c.kind, condition: c.condition,
   grader: c.grader, grade: c.grade, baseCents: c.base_cents, startCents: c.start_cents, incrementCents: c.increment_cents,
   frontUrl: c.front_url, backUrl: c.back_url, mediaUrl: c.media_url,
 });
@@ -73,7 +73,7 @@ export async function scheduleAuction(id: string, now = Date.now()) {
     for (const card of cards) {
       const data = cardData(card);
       const queued = cardStatements(auction.chat_jid, {
-        caption: [cardLabel(data), card.collection, cardState(data)].filter(Boolean).join(" · "),
+        caption: [cardLabel(data), cardState(data)].filter(Boolean).join(" · "),
         front: card.front_url!, back: card.back_url ?? undefined,
         media: card.media_url ? { url: card.media_url, video: isVideoUrl(card.media_url) } : undefined,
         pollName: cardTitle(data), pollOptions: bidOptions(card.start_cents!, card.increment_cents!),
@@ -232,8 +232,8 @@ export async function duplicateAuction(id: string, adminId: string, now = Date.n
   const results = await db().batch([
     db().prepare(`INSERT INTO auctions (id,name,chat_jid,status,spoilers,notify_reminder,notify_buyout,notify_results,created_by,created_at,updated_at)
       SELECT ?, left('Cópia de ' || name, 120), chat_jid, 'draft', spoilers, notify_reminder, notify_buyout, notify_results, ?, ?::bigint, ?::bigint FROM auctions WHERE id=?`).bind(copy, adminId, now, now, id),
-    db().prepare(`INSERT INTO auction_cards (id,auction_id,position,name,number,collection,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,media_url,status,created_at,updated_at)
-      SELECT gen_random_uuid()::text, ?, position, name, number, collection, language, kind, condition, grader, grade, base_cents, start_cents, increment_cents, front_url, back_url, media_url, 'pending', ?::bigint, ?::bigint
+    db().prepare(`INSERT INTO auction_cards (id,auction_id,position,name,number,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,media_url,status,created_at,updated_at)
+      SELECT gen_random_uuid()::text, ?, position, name, number, language, kind, condition, grader, grade, base_cents, start_cents, increment_cents, front_url, back_url, media_url, 'pending', ?::bigint, ?::bigint
       FROM auction_cards WHERE auction_id=?`).bind(copy, now, now, id),
   ]);
   if (!results[0].meta.changes) throw new AuctionError("Leilão não encontrado.", 404);

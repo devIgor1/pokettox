@@ -35,12 +35,12 @@ const by = Object.fromEntries(people.map(p => [p.key, p]));
 const queries = people.map(p => sql`INSERT INTO participants (id,name,phone,created_at,updated_at) VALUES (${p.id},${p.name},${p.phone},${now},${now})`);
 
 let cardSeq = 10, voteSeq = 0;
-/** One auction with its cards. Each card: [name, number, collection, language, raw condition or [grader, grade], base, start, step, votes]. */
+/** One auction with its cards. Each card: [name, number, language, raw condition or [grader, grade], base, start, step, votes]. */
 function auction(index, { name, status, startsAt, endsAt, finished, cards }) {
   const id = AUCTIONS[index];
   queries.push(sql`INSERT INTO auctions (id,name,chat_jid,starts_at,ends_at,status,spoilers,published_at,finished_at,created_at,updated_at)
     VALUES (${id},${name},${group},${startsAt},${endsAt},${status},'[]',${status === 'draft' ? null : startsAt},${finished ? endsAt : null},${now},${now})`);
-  cards.forEach(([cardName, number, collection, language, state, base, start, step, votes = []], position) => {
+  cards.forEach(([cardName, number, language, state, base, start, step, votes = []], position) => {
     const cardId = uuid(++cardSeq), graded = Array.isArray(state), published = status !== 'draft';
     const pollId = published ? `exemplo-poll-${cardSeq}` : null, opts = start && step ? options(start, step) : [];
     if (pollId) queries.push(sql`INSERT INTO polls (id,chat_jid,name,options,selectable_count,secret,message_id,created_at,sent_at,closed_at)
@@ -54,8 +54,8 @@ function auction(index, { name, status, startsAt, endsAt, finished, cards }) {
     for (const e of events) { inForce.delete(e.person.id); if (e.option !== null) inForce.set(e.person.id, e); }
     const winner = [...inForce.values()].sort((a, b) => b.option - a.option || a.at - b.at)[0];
     const cardStatus = !published ? 'pending' : !finished ? 'open' : winner ? 'sold' : 'unsold';
-    queries.push(sql`INSERT INTO auction_cards (id,auction_id,position,name,number,collection,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,poll_id,status,created_at,updated_at)
-      VALUES (${cardId},${id},${position},${cardName},${number},${collection},${language},${graded ? 'graded' : 'raw'},${graded ? null : state},${graded ? state[0] : null},${graded ? state[1] : null},
+    queries.push(sql`INSERT INTO auction_cards (id,auction_id,position,name,number,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,poll_id,status,created_at,updated_at)
+      VALUES (${cardId},${id},${position},${cardName},${number},${language},${graded ? 'graded' : 'raw'},${graded ? null : state},${graded ? state[0] : null},${graded ? state[1] : null},
         ${base},${start},${step},${published ? IMAGE : null},${published ? IMAGE : null},${pollId},${cardStatus},${now},${now})`);
     if (finished && winner) queries.push(sql`INSERT INTO auction_awards (id,card_id,auction_id,participant_id,voter_jid,voter_phone,amount_cents,source,vote_event_id,created_at,updated_at)
       VALUES (${uuid(100 + cardSeq)},${cardId},${id},${winner.person.id},${winner.person.jid},${winner.person.phone},${start + winner.option * step},'bot',${winner.id},${endsAt},${endsAt})`);
@@ -63,21 +63,21 @@ function auction(index, { name, status, startsAt, endsAt, finished, cards }) {
 }
 
 auction(0, { name: 'Exemplo 1 · Rascunho de sábado', status: 'draft', startsAt: now + 48 * HOUR, endsAt: now + 51 * HOUR, cards: [
-  ['Charizard ex', '223/197', 'Obsidiana em Chamas', 'PT', 'NM', 120000, 50000, 5000],
-  ['Pikachu', '025/165', '151', 'JP', ['PSA', '9'], 40000, 15000, 1000],
-  ['Carta incompleta', '', '', 'EN', 'NM', null, null, null],
+  ['Charizard ex', '223/197', 'PT', 'NM', 120000, 50000, 5000],
+  ['Pikachu', '025/165', 'JP', ['PSA', '9'], 40000, 15000, 1000],
+  ['Carta incompleta', '', 'EN', 'NM', null, null, null],
 ] });
 auction(1, { name: 'Exemplo 2 · Em andamento', status: 'running', startsAt: now - 2 * HOUR, endsAt: now + 6 * HOUR, cards: [
-  ['Mewtwo VSTAR', '031/078', 'Pokémon GO', 'PT', 'NM', 9000, 3000, 200, [['ana', 0, 5], ['bia', 1, 9], ['caio', 1, 12], ['ana', 2, 20]]],
-  ['Umbreon VMAX', '215/203', 'Céus em Evolução', 'EN', ['BGS', '9.5'], 600000, 250000, 5000, [['duda', 0, 15], ['bia', 4, 40]]],
-  ['Eevee', '133/165', '151', 'PT', 'SP', 1500, 500, 100, []],
+  ['Mewtwo VSTAR', '031/078', 'PT', 'NM', 9000, 3000, 200, [['ana', 0, 5], ['bia', 1, 9], ['caio', 1, 12], ['ana', 2, 20]]],
+  ['Umbreon VMAX', '215/203', 'EN', ['BGS', '9.5'], 600000, 250000, 5000, [['duda', 0, 15], ['bia', 4, 40]]],
+  ['Eevee', '133/165', 'PT', 'SP', 1500, 500, 100, []],
 ] });
 auction(2, { name: 'Exemplo 3 · Finalizado', status: 'finished', finished: true, startsAt: now - 30 * HOUR, endsAt: now - 26 * HOUR, cards: [
-  ['Lugia V', '186/195', 'Tempestade Prateada', 'EN', ['PSA', '10'], 250000, 100000, 5000, [['ana', 1, 3], ['caio', 2, 10], ['ana', 3, 25], ['duda', 3, 31], ['bia', 4, 300]]],
-  ['Gengar VMAX', '271/264', 'Golpe Fusão', 'PT', 'NM', 180000, 80000, 2000, [['bia', 0, 4], ['caio', 4, 18], ['duda', 4, 22]]],
-  ['Rayquaza VMAX', '218/203', 'Céus em Evolução', 'JP', ['CGC', '9.5'], 300000, 120000, 5000, [['duda', 2, 8], ['ana', 2, 14], ['duda', null, 60]]],
-  ['Snorlax', '143/165', '151', 'PT', 'MP', 2000, 800, 100, [['caio', 0, 6]]],
-  ['Magikarp', '129/165', '151', 'PT', 'HP', 1000, 500, 100, []],
+  ['Lugia V', '186/195', 'EN', ['PSA', '10'], 250000, 100000, 5000, [['ana', 1, 3], ['caio', 2, 10], ['ana', 3, 25], ['duda', 3, 31], ['bia', 4, 300]]],
+  ['Gengar VMAX', '271/264', 'PT', 'NM', 180000, 80000, 2000, [['bia', 0, 4], ['caio', 4, 18], ['duda', 4, 22]]],
+  ['Rayquaza VMAX', '218/203', 'JP', ['CGC', '9.5'], 300000, 120000, 5000, [['duda', 2, 8], ['ana', 2, 14], ['duda', null, 60]]],
+  ['Snorlax', '143/165', 'PT', 'MP', 2000, 800, 100, [['caio', 0, 6]]],
+  ['Magikarp', '129/165', 'PT', 'HP', 1000, 500, 100, []],
 ] });
 
 await sql.transaction(queries);

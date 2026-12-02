@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { CARD_LANGUAGES, formatMoney, parseMoney } from "@/lib/auction";
+import { CARD_LANGUAGES, formatMoney, parseMoney, referenceName } from "@/lib/auction";
 import { formatDateTime, formatMoment } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Avatar, CoverPill, EmptyState, MediaCard, Notice, Page, PageHeader, PillTabs, Stat, Surface, Timeline, TimelineItem } from "../panel-kit";
@@ -18,7 +18,7 @@ import { Confirm, ErrorBox, Field, Loading, StatusBadge, Thumb, api, errorText, 
 type Person = { key: string; participantId: string | null; name: string | null; phone: string | null };
 type Vote = { id: string; who: string; selected: string[]; voted_at: number; late: boolean; blocked: boolean };
 type Card = {
-  id: string; name: string; label: string; state: string; collection: string | null; language: string; status: string; title: string | null;
+  id: string; name: string; label: string; state: string; kind: string; language: string; status: string; title: string | null;
   start_cents: number | null; increment_cents: number | null; base_cents: number | null; front_url: string | null; back_url: string | null; media_url: string | null;
   published: boolean; bids: number; final_cents: number | null; winner: Person | null; provisional: boolean; source: string | null; events: Vote[]; runner_up: { person: Person; amount_cents: number } | null;
 };
@@ -183,7 +183,7 @@ export default function AuctionDetail({ id }: { id: string }) {
             pill={<CoverPill tone={statusTone(card.status, "card")}>{statusLabel(card.status, "card")}</CoverPill>}
             corner={photos.length > 1 ? photos.slice(1).map((url, n) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir imagem ${n + 2} de ${card.label}`}><Thumb url={url} alt={`${card.label}, imagem ${n + 2}`} className="size-11 rounded-md border-white/30"/></a>) : undefined}
             title={card.label}
-            meta={[card.collection, language(card.language), card.state, card.base_cents ? `Liga ${formatMoney(card.base_cents)}` : ""].filter(Boolean).join(" · ")}
+            meta={[language(card.language), card.state, card.base_cents ? `${referenceName(card.kind)} ${formatMoney(card.base_cents)}` : ""].filter(Boolean).join(" · ")}
             figures={[
               { label: "Valor inicial", value: money(card.start_cents) }, { label: "Lances", value: card.bids },
               { label: card.provisional ? "Maior lance" : "Valor final", value: money(card.final_cents), end: true, muted: card.final_cents === null },
