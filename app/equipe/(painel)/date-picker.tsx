@@ -23,7 +23,7 @@ export function DatePicker({ id, value, onChange, min, placeholder = "dd/mm/aaaa
   return <div className={cn("relative", className)}>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button id={id} type="button" variant="outline" className={cn("w-full justify-start bg-white font-normal tabular-nums", !value && "text-muted-foreground", clearable && value && "pr-9")}>
+        <Button id={id} type="button" variant="outline" className={cn("w-full justify-start font-normal tabular-nums", !value && "text-muted-foreground", clearable && value && "pr-9")}>
           <CalendarIcon className="text-muted-foreground"/> {value ? dayText(value) : placeholder}
         </Button>
       </PopoverTrigger>

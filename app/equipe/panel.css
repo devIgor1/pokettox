@@ -1,0 +1,121 @@
+/*
+ * Staff area look (everything under /equipe). <html> gets data-panel="light" | "dark" while these
+ * pages are open (see panel-theme.tsx), so nothing here reaches the public site. Plain CSS: the
+ * Tailwind entry is app/globals.css.
+ */
+
+/* ── Colors ─────────────────────────────────────────────────────────── */
+html[data-panel] {
+  color-scheme: light;
+  --background: #f4f5f8; --foreground: #0d1220;
+  --card: #ffffff; --card-foreground: #0d1220;
+  --popover: #ffffff; --popover-foreground: #0d1220;
+  --primary: #2459c9; --primary-foreground: #ffffff;
+  --secondary: #e8eefb; --secondary-foreground: #1c4496;
+  --muted: #eceef3; --muted-foreground: #5d6779;
+  --accent: #eceff5; --accent-foreground: #0d1220;
+  --destructive: #c8383b;
+  --border: #e2e5eb; --input: #d5dae3; --ring: #6f97ea;
+  --radius: .75rem;
+  --sidebar: #ffffff; --sidebar-foreground: #0d1220; --sidebar-primary: #2459c9; --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eceff5; --sidebar-accent-foreground: #0d1220; --sidebar-border: #e2e5eb; --sidebar-ring: #6f97ea;
+  /* brand accents, the same four of the old color ribbon */
+  --gold: #d99a06; --gold-soft: #fff3cf;
+  --glow-a: #5280d9; --glow-b: #ffcc3d; --glow-c: #ef706b; --glow-d: #57b894;
+  --dot: rgb(13 18 32 / .09); --grid: rgb(13 18 32 / .055);
+  --elevate: 0 1px 2px rgb(13 18 32 / .05), 0 8px 24px -12px rgb(13 18 32 / .12);
+  --elevate-hover: 0 2px 4px rgb(13 18 32 / .06), 0 24px 44px -18px rgb(13 18 32 / .3);
+  --sheen: rgb(255 255 255 / .8);
+}
+html[data-panel="dark"] {
+  color-scheme: dark;
+  --background: #07080b; --foreground: #eceef3;
+  --card: #0e1014; --card-foreground: #eceef3;
+  --popover: #12151a; --popover-foreground: #eceef3;
+  --primary: #6c9dff; --primary-foreground: #051029;
+  --secondary: #14213a; --secondary-foreground: #adc8ff;
+  --muted: #15181e; --muted-foreground: #8c94a6;
+  --accent: #191d25; --accent-foreground: #eceef3;
+  --destructive: #ef5f67;
+  --border: #1e222a; --input: #2a2f3a; --ring: #5b86e0;
+  --sidebar: #0a0c10; --sidebar-foreground: #eceef3; --sidebar-primary: #6c9dff; --sidebar-primary-foreground: #051029;
+  --sidebar-accent: #191d25; --sidebar-accent-foreground: #eceef3; --sidebar-border: #1e222a; --sidebar-ring: #5b86e0;
+  --gold: #ffcf3f; --gold-soft: rgb(255 207 63 / .12);
+  --dot: rgb(255 255 255 / .07); --grid: rgb(255 255 255 / .05);
+  --elevate: 0 1px 0 rgb(255 255 255 / .04) inset, 0 12px 32px -16px rgb(0 0 0 / .8);
+  --elevate-hover: 0 1px 0 rgb(255 255 255 / .07) inset, 0 28px 56px -20px rgb(0 0 0 / .95);
+  --sheen: rgb(255 255 255 / .06);
+}
+
+/* ── Base ───────────────────────────────────────────────────────────── */
+html[data-panel] body { background: var(--background); color: var(--foreground); font-size: 15px; }
+/*
+ * The public site styles bare h1, h2 and nav elements outside any cascade layer, which would beat
+ * every Tailwind class here. revert-layer hands those properties back to the layered (Tailwind) rules.
+ */
+html[data-panel] :is(h1, h2) { font-size: revert-layer; font-weight: revert-layer; line-height: revert-layer; letter-spacing: revert-layer; margin: revert-layer; max-width: revert-layer; }
+html[data-panel] h1 > span { color: revert-layer; display: revert-layer; }
+html[data-panel] nav { display: revert-layer; align-items: revert-layer; align-self: revert-layer; gap: revert-layer; margin-left: revert-layer; font-size: revert-layer; font-weight: revert-layer; color: revert-layer; }
+html[data-panel] nav :is(a, button) { display: revert-layer; align-items: revert-layer; position: revert-layer; }
+html[data-panel] :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+html[data-panel] ::selection { background: color-mix(in oklab, var(--primary), transparent 70%); }
+html[data-panel="dark"] { scrollbar-color: #2a2f3a transparent; }
+
+/* ── Backgrounds (Aceternity: grid and dot backgrounds) ─────────────── */
+.panel-dots { background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 18px 18px; }
+.panel-grid { background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px); background-size: 36px 36px; }
+/* Page backdrop: the grid and the glow stay in the top right corner, clear of the page title and its description on the left. */
+.panel-fade-side { mask-image: radial-gradient(ellipse 55% 100% at 100% 0%, #000, transparent 72%); }
+.panel-aura-side { background: radial-gradient(45% 100% at 92% 0%, color-mix(in oklab, var(--primary), transparent 90%), transparent 70%); }
+.panel-fade-b { mask-image: linear-gradient(to bottom, #000, transparent); }
+.panel-fade-radial { mask-image: radial-gradient(ellipse at top, #000 10%, transparent 70%); }
+.panel-fade-corner { mask-image: radial-gradient(circle at top right, #000, transparent 70%); }
+.panel-aura { background: radial-gradient(60% 100% at 50% 0%, color-mix(in oklab, var(--primary), transparent 86%), transparent 70%); }
+
+/* ── Surfaces ───────────────────────────────────────────────────────── */
+.panel-surface { background: var(--card); border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--elevate); }
+.panel-display { font-family: 'Outfit', sans-serif; letter-spacing: -.02em; }
+
+/* ── shadcn pieces, tuned through their data-slot ───────────────────── */
+html[data-panel] [data-slot="button"] { border-radius: .625rem; }
+html[data-panel] [data-slot="button"][data-variant="default"] {
+  background-image: linear-gradient(to bottom, color-mix(in oklab, var(--primary), white 14%), var(--primary));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 1px 2px rgb(0 0 0 / .18), 0 0 0 1px color-mix(in oklab, var(--primary), black 14%);
+}
+html[data-panel] [data-slot="button"][data-variant="default"]:hover { filter: brightness(1.07); }
+html[data-panel] [data-slot="button"][data-variant="outline"] { background: var(--card); border-color: var(--border); }
+html[data-panel] [data-slot="button"][data-variant="outline"]:hover { background: var(--accent); }
+html[data-panel] [data-slot="button"]:active:not(:disabled) { transform: translateY(1px); }
+
+html[data-panel] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="native-select"]) { background: var(--card); border-radius: .625rem; }
+html[data-panel="dark"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="native-select"]) { background: rgb(255 255 255 / .03); }
+
+html[data-panel] [data-slot="table-head"] { height: 2.5rem; padding: 0 1rem; font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); background: color-mix(in oklab, var(--muted), transparent 45%); }
+html[data-panel] [data-slot="table-cell"] { padding: .8rem 1rem; }
+html[data-panel] [data-slot="table-footer"] { background: color-mix(in oklab, var(--muted), transparent 45%); }
+
+html[data-panel] [data-slot="dialog-content"], html[data-panel] [data-slot="alert-dialog-content"] { border-radius: 1.125rem; border-color: var(--border); background: var(--popover); box-shadow: 0 30px 80px -20px rgb(0 0 0 / .45); }
+html[data-panel] [data-slot="dialog-title"], html[data-panel] [data-slot="alert-dialog-title"] { font-family: 'Outfit', sans-serif; font-size: 1.25rem; letter-spacing: -.01em; }
+html[data-panel] [data-slot="dialog-overlay"], html[data-panel] [data-slot="alert-dialog-overlay"] { background: rgb(4 6 10 / .6); backdrop-filter: blur(3px); }
+
+/* ── Motion ─────────────────────────────────────────────────────────── */
+@keyframes panel-ping { 75%, 100% { transform: scale(2.4); opacity: 0; } }
+.panel-ping { animation: panel-ping 1.6s cubic-bezier(0, 0, .2, 1) infinite; }
+@keyframes panel-shimmer { to { background-position: -200% 0; } }
+.panel-skeleton { background: linear-gradient(90deg, var(--muted) 25%, color-mix(in oklab, var(--muted), var(--foreground) 6%) 37%, var(--muted) 63%); background-size: 200% 100%; animation: panel-shimmer 1.4s linear infinite; border-radius: .5rem; }
+/* Holographic sweep over card photos (Aceternity: glare card), on hover only. */
+.panel-glare { position: relative; overflow: hidden; }
+.panel-glare::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 35%, rgb(255 255 255 / .22) 45%, rgb(130 180 255 / .18) 50%, rgb(255 210 120 / .16) 55%, transparent 65%); background-size: 250% 100%; background-position: 120% 0; transition: background-position .9s ease; }
+.panel-glare:hover::after, :is(a, li, article):hover > .panel-glare::after { background-position: -20% 0; }
+/* Hovering one card of a grid steps the others back (Aceternity: focus cards). Put the class on the list. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .panel-focus > * { transition: opacity .3s ease, transform .3s ease, filter .3s ease; }
+  .panel-focus:has(> :hover) > :not(:hover) { opacity: .6; transform: scale(.985); filter: saturate(.6); }
+}
+/* Card that rises a little under the pointer. Declared after .panel-focus so its transition list wins on cards that use both. */
+.panel-lift:hover, .panel-lift:has(:focus-visible) { border-color: color-mix(in oklab, var(--primary), var(--border) 55%); box-shadow: var(--elevate-hover); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .panel-lift { transition: opacity .3s ease, transform .3s ease, filter .3s ease, translate .3s ease, box-shadow .3s ease, border-color .3s ease; }
+  .panel-lift:hover { translate: 0 -4px; }
+}
+@media (prefers-reduced-motion: reduce) { .panel-ping, .panel-skeleton { animation: none; } .panel-glare::after { transition: none; } }

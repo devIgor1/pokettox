@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, Copy, FileDown, FileUp, GripVertical, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Copy, FileDown, FileUp, GripVertical, Layers, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { IMPORT_TEMPLATE, importCards } from "@/lib/auction-import";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
 import { DEFAULT_END_TIME, spParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DatePicker, dayText } from "../date-picker";
+import { CoverPill, EmptyState, MediaCard, Page, PageHeader, Surface } from "../panel-kit";
 import { Confirm, ErrorBox, Field, Loading, Pick, Thumb, UploadButton, api, errorText, groupOptions, useLoad, type Group } from "../panel-ui";
 
 type Card = Required<{ [K in keyof CardData]: NonNullable<CardData[K]> | null }> & { id: string; name: string; language: string; kind: string };
@@ -63,9 +64,9 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
         <Field label="Coleção" htmlFor="card-collection"><Input id="card-collection" value={c.collection ?? ""} maxLength={120} onChange={e => set({ collection: e.target.value })} placeholder="Obsidiana em Chamas" autoComplete="off"/></Field>
         <Field label="Idioma" htmlFor="card-language"><Pick id="card-language" value={c.language} onChange={language => set({ language })} options={CARD_LANGUAGES.map(([code, label]) => [code, `${code} · ${label}`] as const)}/></Field>
         <Field label="Tipo de carta">
-          <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1" role="radiogroup" aria-label="Tipo de carta">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/60 p-1" role="radiogroup" aria-label="Tipo de carta">
             {CARD_KINDS.map(([kind, label]) => <button key={kind} type="button" role="radio" aria-checked={c.kind === kind} onClick={() => set({ kind })}
-              className={cn("rounded px-3 py-1.5 text-sm font-semibold", c.kind === kind ? "bg-white shadow-sm" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
+              className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors", c.kind === kind ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
           </div>
         </Field>
         {!graded ? <Field label="Condição" htmlFor="card-condition" className="sm:col-span-2">
@@ -97,7 +98,7 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
             </div>)}
           </div>
         </div>
-        <div className="rounded-lg bg-muted p-3 sm:col-span-2" aria-live="polite">
+        <div className="rounded-xl border bg-muted/60 p-3 sm:col-span-2" aria-live="polite">
           <p className="text-xs font-semibold text-muted-foreground">Enquete no grupo</p>
           {problem ? <p className="text-sm text-muted-foreground">Falta para publicar: {problem}.</p> : <>
             <p className="text-sm font-semibold">{cardTitle(result)}</p>
@@ -185,28 +186,23 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
     }
   }
 
-  return <main className="staff-shell grid gap-6">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <Button asChild variant="ghost"><Link href="/equipe/leiloes"><ArrowLeft/> Voltar aos leilões</Link></Button>
-      <span className="text-sm text-muted-foreground">{dirty ? "Há alterações não salvas" : id ? "Rascunho salvo" : "Novo rascunho"}</span>
-    </div>
-    <h1>{id ? "Editar leilão" : "Novo leilão"}</h1>
+  return <Page>
+    <PageHeader back={{ href: "/equipe/leiloes", label: "Voltar aos leilões" }} title={id ? "Editar leilão" : "Novo leilão"}/>
 
-    <section className="grid gap-4 rounded-xl border bg-card p-5" aria-labelledby="general-title">
-      <h2 id="general-title" className="text-lg font-semibold">Informações gerais</h2>
+    <Surface title="Informações gerais" aria-label="Informações gerais" bodyClassName="grid gap-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Nome do leilão" htmlFor="auction-name" className="sm:col-span-2"><Input id="auction-name" value={form.name} maxLength={120} onChange={e => set({ name: e.target.value })} placeholder="Leilão de quinta" autoComplete="off" className="bg-white"/></Field>
+        <Field label="Nome do leilão" htmlFor="auction-name" className="sm:col-span-2"><Input id="auction-name" value={form.name} maxLength={120} onChange={e => set({ name: e.target.value })} placeholder="Leilão de quinta" autoComplete="off"/></Field>
         <Field label="Grupo do WhatsApp" htmlFor="auction-group" className="sm:col-span-2" error={groups.length ? null : "O robô ainda não está em nenhum grupo. Adicione o número dele ao grupo do leilão."}>
           <Pick id="auction-group" value={form.groupJid} onChange={groupJid => set({ groupJid })} options={groupOptions(groups)} placeholder="Escolha o grupo"/>
         </Field>
         <Field label="Data" htmlFor="auction-date"><DatePicker id="auction-date" value={form.date} min={today} onChange={date => set({ date })}/></Field>
-        <Field label="Horário da publicação" htmlFor="auction-time"><Input id="auction-time" type="time" value={form.time} onChange={e => set({ time: e.target.value })} className="bg-white"/></Field>
+        <Field label="Horário da publicação" htmlFor="auction-time"><Input id="auction-time" type="time" value={form.time} onChange={e => set({ time: e.target.value })}/></Field>
         <Field label="Encerramento dos lances" htmlFor="auction-end" className="sm:col-span-2" hint="No mesmo dia da publicação, horário de Brasília. Votos depois desse horário não contam.">
-          <Input id="auction-end" type="time" value={form.endTime} onChange={e => set({ endTime: e.target.value || DEFAULT_END_TIME })} className="bg-white"/>
+          <Input id="auction-end" type="time" value={form.endTime} onChange={e => set({ endTime: e.target.value || DEFAULT_END_TIME })}/>
         </Field>
       </div>
-      <div className="grid gap-2">
-        <span className="text-sm font-semibold">Imagens de spoiler ({form.spoilers.length} de {MAX_SPOILERS})</span>
+      <div className="grid gap-2 border-t pt-5">
+        <span className="text-[0.8125rem] font-semibold">Imagens de spoiler ({form.spoilers.length} de {MAX_SPOILERS})</span>
         <p className="text-xs text-muted-foreground">São publicadas no grupo antes das cartas, nesta ordem. Arraste para reordenar.</p>
         {!storage && <p className="text-xs text-muted-foreground">Para enviar imagens, falta configurar o armazenamento de arquivos (Vercel Blob). Veja OPERACAO.md.</p>}
         <ul className="flex flex-wrap gap-3">
@@ -221,62 +217,58 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
             onStored={url => { setForm(f => f.spoilers.length < MAX_SPOILERS ? { ...f, spoilers: [...f.spoilers, url] } : f); setDirty(true); }} onError={setError}/></li>}
         </ul>
       </div>
-    </section>
+    </Surface>
 
-    <section className="grid gap-3 rounded-xl border bg-card p-5" aria-labelledby="notices-title">
-      <div><h2 id="notices-title" className="text-lg font-semibold">Avisos automáticos no grupo</h2><p className="text-xs text-muted-foreground">Mensagens que o robô envia sozinho durante o leilão.</p></div>
-      {NOTICES.map(([key, label, hint]) => <label key={key} className="flex items-start gap-2.5 text-sm">
+    <Surface title="Avisos automáticos no grupo" note="Mensagens que o robô envia sozinho durante o leilão." aria-label="Avisos automáticos no grupo" bodyClassName="grid gap-2.5 sm:grid-cols-3">
+      {NOTICES.map(([key, label, hint]) => <label key={key} className="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-sm transition-colors hover:bg-muted/50 has-data-[state=checked]:border-primary/40 has-data-[state=checked]:bg-primary/5">
         <Checkbox className="mt-0.5" checked={form[key]} onCheckedChange={checked => set({ [key]: checked === true })}/>
-        <span><span className="font-medium">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+        <span><span className="font-medium">{label}</span><span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{hint}</span></span>
       </label>)}
-    </section>
+    </Surface>
 
-    <section className="grid gap-4 rounded-xl border bg-card p-5" aria-labelledby="cards-title">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 id="cards-title" className="text-lg font-semibold">Cartas ({form.cards.length})</h2><p className="text-xs text-muted-foreground">A numeração é a ordem de publicação no WhatsApp. Arraste os cards ou use as setas para reordenar.</p></div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" onClick={downloadTemplate}><FileDown/> Modelo de planilha</Button>
-          <Button variant="outline" asChild><label className="cursor-pointer"><FileUp/> Importar planilha<input type="file" accept=".csv,text/csv" className="sr-only" onChange={e => { void importFile(e.target.files?.[0]); e.target.value = ""; }}/></label></Button>
-          <Button onClick={() => setEditing(blankCard())}><Plus/> Adicionar carta</Button>
-        </div>
-      </div>
-      {form.cards.length === 0 ? <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Nenhuma carta cadastrada. Use <b>Adicionar carta</b> para começar.</p> : <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <Surface title={`Cartas (${form.cards.length})`} note="A numeração é a ordem de publicação no WhatsApp. Arraste os cards ou use as setas para reordenar." aria-label="Cartas"
+      actions={<>
+        <Button variant="ghost" onClick={downloadTemplate}><FileDown/> Modelo de planilha</Button>
+        <Button variant="outline" asChild><label className="cursor-pointer"><FileUp/> Importar planilha<input type="file" accept=".csv,text/csv" className="sr-only" onChange={e => { void importFile(e.target.files?.[0]); e.target.value = ""; }}/></label></Button>
+        <Button onClick={() => setEditing(blankCard())}><Plus/> Adicionar carta</Button>
+      </>}>
+      {form.cards.length === 0 ? <EmptyState inset icon={Layers} title="Nenhuma carta cadastrada." description={<>Use <b>Adicionar carta</b> para começar.</>}/> : <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {form.cards.map((card, i) => {
           const problem = cardProblem(card), label = card.name || "carta";
-          return <li key={card.id} {...sortable("cards", i)} className={cn("flex cursor-grab flex-col overflow-hidden rounded-2xl border bg-white shadow-xs", drag?.list === "cards" && drag.index === i && "opacity-40")}>
-            <div className="relative aspect-[4/3] bg-[#101a33]">
-              {card.frontUrl
-                /* eslint-disable-next-line @next/next/no-img-element -- stored card photo */
-                ? <img src={card.frontUrl} alt={`Frente de ${label}`} draggable={false} className="size-full object-contain p-2"/>
-                : <span className="flex size-full items-center justify-center text-xs font-medium text-white/45">Sem foto</span>}
-              <span className="absolute top-3 left-3 flex h-7 items-center gap-0.5 rounded-full bg-white/90 pr-2.5 pl-1 text-xs font-bold tabular-nums shadow-sm"><GripVertical className="size-3.5 text-muted-foreground" aria-hidden="true"/>{i + 1}</span>
-              {problem && <span className="absolute top-3 right-3 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900 shadow-sm">Incompleta</span>}
-            </div>
-            <div className="flex flex-1 flex-col gap-1.5 p-3.5">
-              <p className="leading-snug font-semibold">{cardLabel(card) || "Carta sem nome"}</p>
-              <p className="text-xs text-muted-foreground">{[card.collection, card.language, cardState(card)].filter(Boolean).join(" · ")}</p>
-              <p className="text-sm tabular-nums">{card.startCents ? <>Inicial <b>{formatMoney(card.startCents)}</b>{card.incrementCents ? ` · +${formatMoney(card.incrementCents)}` : ""}</> : <span className="text-muted-foreground">Sem valor inicial</span>}</p>
-              {problem && <p className="text-xs font-medium text-amber-800">Falta: {problem}.</p>}
-              <div className="mt-auto flex items-center justify-between border-t pt-2">
-                <span className="flex">
-                  <Button variant="ghost" size="icon-sm" disabled={i === 0} onClick={() => set({ cards: move(form.cards, i, i - 1) })} aria-label={`Mover ${label} para antes`} title="Mover para antes"><ArrowUp className="-rotate-90"/></Button>
-                  <Button variant="ghost" size="icon-sm" disabled={i === form.cards.length - 1} onClick={() => set({ cards: move(form.cards, i, i + 1) })} aria-label={`Mover ${label} para depois`} title="Mover para depois"><ArrowDown className="-rotate-90"/></Button>
-                </span>
-                <span className="flex">
-                  <Button variant="ghost" size="icon-sm" onClick={() => setEditing(card)} aria-label={`Editar ${label}`} title="Editar"><Pencil/></Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => set({ cards: [...form.cards.slice(0, i + 1), { ...card, id: crypto.randomUUID() }, ...form.cards.slice(i + 1)] })} aria-label={`Duplicar ${label}`} title="Duplicar"><Copy/></Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => setRemoving(card)} aria-label={`Remover ${label}`} title="Remover"><Trash2/></Button>
-                </span>
-              </div>
-            </div>
-          </li>;
+          return <MediaCard key={card.id} dense {...sortable("cards", i)} className={cn("cursor-grab", drag?.list === "cards" && drag.index === i && "opacity-40")}
+            index={<><GripVertical className="size-3.5 text-white/60" aria-hidden="true"/>{i + 1}</>}
+            image={{ src: card.frontUrl, alt: `Frente de ${label}`, fit: "contain" }} placeholder="Sem foto"
+            pill={problem ? <CoverPill tone="live" pulse={false}>Incompleta</CoverPill> : undefined}
+            title={cardLabel(card) || "Carta sem nome"} meta={[card.collection, card.language, cardState(card)].filter(Boolean).join(" · ")}
+            figures={[
+              { label: "Inicial", value: card.startCents ? formatMoney(card.startCents) : "—", muted: !card.startCents },
+              { label: "Incremento", value: card.incrementCents ? `+${formatMoney(card.incrementCents)}` : "—", muted: !card.incrementCents },
+              { label: "Liga", value: card.baseCents ? formatMoney(card.baseCents) : "—", end: true, muted: !card.baseCents },
+            ]}
+            footer={<>
+              <span className="flex">
+                <Button variant="ghost" size="icon-sm" disabled={i === 0} onClick={() => set({ cards: move(form.cards, i, i - 1) })} aria-label={`Mover ${label} para antes`} title="Mover para antes"><ArrowUp className="-rotate-90"/></Button>
+                <Button variant="ghost" size="icon-sm" disabled={i === form.cards.length - 1} onClick={() => set({ cards: move(form.cards, i, i + 1) })} aria-label={`Mover ${label} para depois`} title="Mover para depois"><ArrowDown className="-rotate-90"/></Button>
+              </span>
+              <span className="flex">
+                <Button variant="ghost" size="icon-sm" onClick={() => setEditing(card)} aria-label={`Editar ${label}`} title="Editar"><Pencil/></Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => set({ cards: [...form.cards.slice(0, i + 1), { ...card, id: crypto.randomUUID() }, ...form.cards.slice(i + 1)] })} aria-label={`Duplicar ${label}`} title="Duplicar"><Copy/></Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => setRemoving(card)} aria-label={`Remover ${label}`} title="Remover"><Trash2/></Button>
+              </span>
+            </>}>
+            {problem && <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Falta: {problem}.</p>}
+          </MediaCard>;
         })}
       </ol>}
-    </section>
+    </Surface>
 
     <ErrorBox>{error}</ErrorBox>
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {incomplete > 0 && <span className="mr-auto text-sm text-amber-800">{incomplete === 1 ? "1 carta incompleta" : `${incomplete} cartas incompletas`}: complete antes de programar.</span>}
+    {/* Closing row of the form: what state the draft is in, and the two ways to finish. */}
+    <div className="panel-surface flex flex-wrap items-center justify-end gap-2 px-4 py-3">
+      <span className="mr-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <span className="flex items-center gap-2 text-muted-foreground"><span className={cn("size-2 rounded-full", dirty ? "bg-amber-500" : id ? "bg-emerald-500" : "bg-muted-foreground/50")} aria-hidden="true"/>{dirty ? "Há alterações não salvas" : id ? "Rascunho salvo" : "Novo rascunho"}</span>
+        {incomplete > 0 && <span className="text-amber-700 dark:text-amber-300">{incomplete === 1 ? "1 carta incompleta" : `${incomplete} cartas incompletas`}: complete antes de programar.</span>}
+      </span>
       <Button variant="outline" disabled={Boolean(busy) || !form.name.trim()} onClick={saveDraft}><Save/> {busy === "draft" ? "Salvando…" : "Salvar rascunho"}</Button>
       <Button disabled={Boolean(busy) || !form.name.trim()} onClick={() => setConfirmSchedule(true)}><CalendarClock/> {busy === "schedule" ? "Programando…" : "Programar publicação"}</Button>
     </div>
@@ -288,19 +280,19 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
       onConfirm={() => { if (removing) set({ cards: form.cards.filter(c => c.id !== removing.id) }); setRemoving(null); }}/>
     <Confirm open={confirmSchedule} onOpenChange={setConfirmSchedule} title="Programar a publicação?" action="Programar" onConfirm={schedule}
       description={<>O robô publicará {form.spoilers.length ? `${form.spoilers.length} spoiler(s) e ` : ""}<b>{form.cards.length} carta(s)</b> em <b>{groupName ?? "grupo não escolhido"}</b> no dia {form.date ? dayText(form.date) : "(sem data)"} às {form.time || "(sem horário)"}, e encerrará os lances às {form.endTime}. Até a publicação começar, dá para voltar ao rascunho.</>}/>
-  </main>;
+  </Page>;
 }
 
 /** Create (no id) or edit a draft auction. Auctions that left the draft status are only shown, not edited. */
 export default function AuctionEditor({ id }: { id?: string }) {
   const { data, error } = useLoad<Loaded>(id ? `/api/staff/auctions/${id}` : "/api/staff/auctions");
-  if (!data) return <main className="staff-shell"><h1>{id ? "Editar leilão" : "Novo leilão"}</h1>{error ? <ErrorBox>{error}</ErrorBox> : <Loading/>}</main>;
+  const back = { href: "/equipe/leiloes", label: "Voltar aos leilões" };
+  if (!data) return <Page><PageHeader back={back} title={id ? "Editar leilão" : "Novo leilão"}/>{error ? <ErrorBox>{error}</ErrorBox> : <Loading/>}</Page>;
   const auction = id ? data.auction : undefined;
-  if (auction && auction.status !== "draft") return <main className="staff-shell grid gap-4">
-    <h1>{auction.name}</h1>
-    <p className="text-sm text-muted-foreground">Este leilão já saiu do rascunho e não pode mais ser editado aqui.</p>
+  if (auction && auction.status !== "draft") return <Page>
+    <PageHeader back={back} title={auction.name} description="Este leilão já saiu do rascunho e não pode mais ser editado aqui."/>
     <Button asChild className="justify-self-start"><Link href={`/equipe/leiloes/${auction.id}`}>Abrir o leilão</Link></Button>
-  </main>;
+  </Page>;
   const start = auction?.starts_at ? spParts(auction.starts_at) : { date: auction?.ends_at ? spParts(auction.ends_at).date : "", time: "" };
   const initial: Form = {
     name: auction?.name ?? "", groupJid: auction?.chat_jid ?? (data.groups.length === 1 ? data.groups[0].jid : ""),

@@ -2,7 +2,11 @@ import { db, failure, json, requireStaff } from "@/lib/server";
 import { settleAuctions } from "@/lib/auction-engine";
 import { TIME_ZONE } from "@/lib/time";
 
-/** Numbers across all finished auctions: totals, revenue by month, most disputed cards and returning buyers. */
+/**
+ * Numbers across all finished auctions: totals, revenue by month, most disputed cards and returning buyers.
+ * The three lists come capped at LIST_MAX rows; the page shows them a few at a time.
+ */
+const LIST_MAX = 100;
 export async function GET() {
   try {
     await requireStaff();
@@ -21,14 +25,14 @@ export async function GET() {
         FROM auction_cards c JOIN auctions a ON a.id=c.auction_id JOIN poll_vote_events e ON e.poll_id=c.poll_id AND e.selected<>'[]' AND e.voted_at<=a.ends_at
             AND NOT EXISTS (SELECT 1 FROM participants pa WHERE pa.id=e.participant_id AND pa.status='blocked')
           LEFT JOIN auction_awards w ON w.card_id=c.id
-        WHERE a.status='finished' GROUP BY c.id,c.name,c.number,a.id,a.name,w.amount_cents ORDER BY bids DESC, bidders DESC LIMIT 8`).all(),
+        WHERE a.status='finished' GROUP BY c.id,c.name,c.number,a.id,a.name,w.amount_cents ORDER BY bids DESC, bidders DESC LIMIT ${LIST_MAX}`).all(),
       db().prepare(`SELECT p.id,p.name,p.phone,count(DISTINCT w.auction_id) AS auctions,count(*) AS cards,sum(w.amount_cents) AS total_cents
         FROM auction_awards w JOIN participants p ON p.id=w.participant_id GROUP BY p.id,p.name,p.phone
-        HAVING count(DISTINCT w.auction_id) > 1 ORDER BY auctions DESC, total_cents DESC LIMIT 8`).all(),
+        HAVING count(DISTINCT w.auction_id) > 1 ORDER BY auctions DESC, total_cents DESC LIMIT ${LIST_MAX}`).all(),
       db().prepare(`SELECT a.id,a.name,a.ends_at,(SELECT count(*) FROM auction_cards c WHERE c.auction_id=a.id) AS cards,
           (SELECT count(*) FROM auction_awards w WHERE w.auction_id=a.id) AS sold,
           (SELECT COALESCE(sum(w.amount_cents),0) FROM auction_awards w WHERE w.auction_id=a.id) AS total_cents
-        FROM auctions a WHERE a.status='finished' ORDER BY a.ends_at DESC LIMIT 6`).all(),
+        FROM auctions a WHERE a.status='finished' ORDER BY a.ends_at DESC LIMIT ${LIST_MAX}`).all(),
     ]);
     return json({ totals, months: months.results.reverse(), disputed: disputed.results, buyers: buyers.results, recent: recent.results });
   } catch (error) { return failure(error); }
