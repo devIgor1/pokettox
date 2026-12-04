@@ -168,4 +168,4 @@ export async function startPhoneVerification(participantId: string, phone: strin
     .bind(participantId, phone, codeHash(code), now + VERIFICATION_MINUTES * 60_000, now).run();
   return code;
 }
-export const verificationMessage = (code: string) => `Meu código PokéCofre é ${code}`;
+export const verificationMessage = (code: string) => `Meu código Pokéttox é ${code}`;

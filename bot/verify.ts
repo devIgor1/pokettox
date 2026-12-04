@@ -15,7 +15,7 @@ export const replies = {
   unknownNumber: "Não consegui identificar o seu número. Confira se você está enviando do WhatsApp cadastrado no site.",
   invalid: "Código inválido ou expirado. Gere um novo código em Minha conta, no site, e envie aqui de novo.",
   taken: "Este número já está confirmado em outra conta. Fale com a administração do grupo para resolver.",
-  done: (name: string | null) => `✅ Pronto${name ? `, ${name.split(" ")[0]}` : ""}! Seu WhatsApp foi confirmado na sua conta PokéCofre. Seus lances no grupo agora aparecem lá.`,
+  done: (name: string | null) => `✅ Pronto${name ? `, ${name.split(" ")[0]}` : ""}! Seu WhatsApp foi confirmado na sua conta Pokéttox. Seus lances no grupo agora aparecem lá.`,
 };
 
 /** Handles a private text message. Returns the reply to send, or null to stay silent. */

@@ -3,7 +3,7 @@ import { getAdmin } from "@/lib/admin-auth";
 import MessagesPanel from "./messages-panel";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Mensagens | PokéCofre" };
+export const metadata = { title: "Mensagens | Pokéttox" };
 
 export default async function MessagesPage() {
   if (!await getAdmin()) redirect("/equipe/entrar");

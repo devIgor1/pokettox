@@ -17,7 +17,7 @@ const output = path.resolve('.sites-runtime/verify-auctions-bundle.mjs');
 await build({
   stdin: { contents: `
     export * as outbox from './bot/outbox'; export * as engine from './lib/auction-engine'; export * as rules from './lib/auction';
-    export * as messages from './lib/messages'; export * as time from './lib/time';
+    export * as messages from './lib/messages'; export * as time from './lib/time'; export * as vault from './lib/vault';
     export {GET as list, POST as save} from './app/api/staff/auctions/route';
     export {GET as detail, DELETE as remove} from './app/api/staff/auctions/[id]/route';
     export {POST as action, GET as exportSheet} from './app/api/staff/auctions/[id]/[action]/route';
@@ -25,7 +25,7 @@ await build({
     export {POST as messageAction} from './app/api/staff/messages/[id]/[action]/route';
     export {GET as people} from './app/api/staff/participants/route'; export * as importer from './lib/auction-import';
     export {GET as clients} from './app/api/staff/clients/route'; export {GET as client, POST as clientSave} from './app/api/staff/clients/[id]/route';
-    export {GET as overview} from './app/api/staff/overview/route'; export {GET as health} from './app/api/staff/health/route';`,
+    export {GET as overview} from './app/api/staff/overview/route'; export {GET as home} from './app/api/staff/home/route'; export {GET as health} from './app/api/staff/health/route';`,
     resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', outfile: output, external: ['baileys', 'pino', 'qrcode'],
   plugins: [{ name: 'test-runtime', setup(b) {
@@ -331,7 +331,7 @@ try {
   assert.deepEqual(clients.slice(0, 2).map(c => [c.name, c.awards, c.total_cents]), [['Bia', 1, 6000], ['Ana', 1, 5000]], 'biggest buyers first');
   assert.equal((await call(m.clients, 'GET', '/api/staff/clients?q=dan')).data.clients[0].status, 'blocked');
   const client = (await call(m.client, 'GET', `/api/staff/clients/${bia.id}`, { params: { id: bia.id } })).data;
-  assert.deepEqual([client.client.name, client.awards.length, client.awards[0].name, client.awards[0].auction_name, client.activity.auctions], ['Bia', 1, 'Pikachu', 'Leilão de quinta', 1]);
+  assert.deepEqual([client.client.name, client.cards.length, client.cards[0].name, client.cards[0].auction_name, client.cards[0].state, client.activity.auctions, client.sample], ['Bia', 1, 'Pikachu', 'Leilão de quinta', 'pending', 1, false]);
   const setClient = body => call(m.clientSave, 'POST', `/api/staff/clients/${bia.id}`, { body, params: { id: bia.id } });
   assert.equal((await setClient({ status: 'blocked', notes: 'Não pagou o último leilão' })).status, 200);
   assert.equal((await setClient({ status: 'banido' })).status, 400);
@@ -343,7 +343,60 @@ try {
   assert.deepEqual([overview.totals.auctions, overview.totals.sold, overview.totals.total_cents, overview.totals.buyers], [1, 2, 11000, 2]);
   assert.deepEqual([overview.months.length, overview.months[0].month, overview.months[0].total_cents], [1, tomorrow.slice(0, 7), 11000]);
   assert.equal(overview.disputed[0].name, 'Mew'); assert.equal(overview.disputed[0].bids, 4);
-  assert.equal(overview.buyers.length, 0, 'nobody bought in two auctions yet'); assert.equal(overview.recent[0].name, 'Leilão de quinta');
+  assert.deepEqual(overview.buyers.map(b => [b.name, b.cards, b.total_cents]), [['Bia', 1, 6000], ['Ana', 1, 5000]], 'everyone who bought, biggest total first');
+  const [result] = overview.auctions;
+  assert.deepEqual([overview.auctions.length, result.name, result.cards, result.sold, result.total_cents, result.base_cents, result.buyers], [1, 'Leilão de quinta', 3, 2, 11000, 24000, 2]);
+  assert.deepEqual([result.bids, result.participants], [overview.totals.bids, overview.totals.participants], 'with one auction, its bids and people are the totals');
+  assert.deepEqual(overview.top.map(c => [c.name, c.amount_cents, c.buyer]), [['Pikachu', 6000, 'Bia'], ['Eevee', 5000, 'Ana']]);
+  assert.deepEqual(overview.kinds.map(k => [k.kind, k.cards, k.sold]), [['raw', 2, 2], ['graded', 1, 0]]); assert.equal(overview.sample, false);
+  // Payments: staff confirms what was paid; a paid card is in the buyer's vault, and the confirmation can be undone while it is there.
+  assert.deepEqual([overview.totals.paid_cents, overview.totals.pending_cents, overview.totals.vault_cards], [0, 11000, 0]);
+  const award = client.cards[0].id, biaCard = async () => (await call(m.client, 'GET', `/api/staff/clients/${bia.id}`, { params: { id: bia.id } })).data.cards[0];
+  assert.equal((await setClient({ payment: { awardIds: [award], paid: true } })).status, 200);
+  assert.deepEqual([(await biaCard()).state, (await biaCard()).paid_by], ['vault', ADMIN.email]);
+  assert.equal((await setClient({ payment: { awardIds: [award], paid: true } })).status, 409, 'nothing left to confirm');
+  assert.equal((await setClient({ payment: { awardIds: [randomUUID()], paid: true } })).status, 409, 'a card of somebody else is not touched');
+  const paidRows = (await call(m.clients, 'GET', '/api/staff/clients')).data.clients;
+  assert.deepEqual(paidRows.slice(0, 2).map(c => [c.name, c.pending_cents, c.vault_cards]), [['Bia', 0, 1], ['Ana', 5000, 0]]);
+  const paidOverview = (await call(m.overview, 'GET', '/api/staff/overview')).data.totals;
+  assert.deepEqual([paidOverview.paid_cents, paidOverview.pending_cents, paidOverview.vault_cards, paidOverview.shipped_cards], [6000, 5000, 1, 0]);
+  const home = (await call(m.home, 'GET', '/api/staff/home')).data;
+  assert.deepEqual([home.auctions[0].name, home.auctions[0].sold, home.totals.pending_cents, home.totals.pending_cards, home.totals.vault_cards], ['Leilão de quinta', 2, 5000, 1, 1]);
+  assert.deepEqual(home.sample, { auctions: false, growth: false });
+  assert.deepEqual(home.growth.map(g => [g.subject, g.size, g.points.length, g.points[0].size]), [['Leilões', 40, 1, 40]], 'opening the home records the size of each group today');
+  assert.equal((await setClient({ payment: { awardIds: [award], paid: false } })).status, 200);
+  assert.equal((await biaCard()).state, 'pending');
+  // Vault → shipment: only paid cards of the buyer, with a freight quote for exactly what was paid; giving up returns the cards.
+  const buyer = { id: bia.id, name: 'Bia Teste', cpf: '52998224725', phone: '5511911110002', pending_phone: null };
+  const addressId = randomUUID(), quoteOwner = randomUUID();
+  const quote = async cents => { const q = randomUUID(); await pg.query('INSERT INTO quotes VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [q, quoteOwner, '01001000', 'PAC', 5, 1800, 200, 2400, cents, Date.now() + 600000]); return q; };
+  await pg.query("INSERT INTO addresses (id,participant_id,label,recipient,cep,street,number,district,city,state,is_default,created_at,updated_at) VALUES ($1,$2,'Casa','Bia Teste','01001000','Praça da Sé','1','Sé','São Paulo','SP',1,$3,$3)", [addressId, bia.id, Date.now()]);
+  const ship = (awardIds, quoteId, key = randomUUID()) => m.vault.createVaultShipment(buyer, { awardIds, addressId, quoteId }, key, quoteOwner);
+  await assert.rejects(ship([award], await quote(6000)), /cofre/, 'an unpaid card cannot be shipped');
+  await setClient({ payment: { awardIds: [award], paid: true } });
+  await assert.rejects(ship([award], await quote(9999)), /cotação/, 'the declared value is what was paid for the cards, whatever the browser says');
+  const anaAward = (await rows(pg, 'SELECT id FROM auction_awards WHERE participant_id=$1', [ana.id]))[0].id;
+  await assert.rejects(ship([anaAward], await quote(5000)), /cofre/, 'a card of another buyer cannot be shipped');
+  const shipKey = randomUUID(), goodQuote = await quote(6000), shipment = await ship([award], goodQuote, shipKey);
+  assert.equal(shipment.status, 'aguardando_pagamento'); assert.deepEqual(await ship([award], goodQuote, shipKey), shipment, 'the same request twice is one order');
+  assert.equal((await biaCard()).state, 'shipping');
+  assert.equal((await setClient({ payment: { awardIds: [award], paid: false } })).status, 409, 'a card in a shipment stays paid');
+  await assert.rejects(ship([award], await quote(6000)), /cofre/, 'a card is in one shipment at a time');
+  const shipments = await m.vault.participantShipments(bia.id);
+  assert.deepEqual([shipments.length, shipments[0].id, shipments[0].cards, shipments[0].city, shipments[0].key], [1, shipment.id, 1, 'São Paulo', undefined]);
+  assert.equal((await m.vault.participantShipments(bia.id, true))[0].key, shipKey, 'only the owner gets the key that reopens the payment');
+  await assert.rejects(m.vault.cancelVaultShipment(ana.id, shipment.id), /cancelado/, 'nobody cancels the shipment of another account');
+  await m.vault.cancelVaultShipment(bia.id, shipment.id);
+  assert.equal((await biaCard()).state, 'vault'); assert.equal((await rows(pg, 'SELECT count(*)::int AS n FROM orders'))[0].n, 0);
+  assert.equal((await setClient({ payment: { awardIds: [award], paid: false } })).status, 200);
+  // Example data: only when asked for (or when there is nothing real), always marked, never saved.
+  for (const [handler, pathname] of [[m.home, '/api/staff/home'], [m.overview, '/api/staff/overview'], [m.clients, '/api/staff/clients']]) {
+    const example = (await call(handler, 'GET', `${pathname}?sample=1`)).data;
+    assert.ok(example.sample === true || example.sample.auctions === true, `${pathname}?sample=1 answers with examples`);
+  }
+  const exampleClient = (await call(m.client, 'GET', '/api/staff/clients/exemplo', { params: { id: 'exemplo' } })).data;
+  assert.equal(exampleClient.sample, true); assert.ok(exampleClient.cards.length > 0 && exampleClient.addresses.length > 0);
+  assert.equal((await call(m.clientSave, 'POST', '/api/staff/clients/exemplo', { body: { notes: 'x' }, params: { id: 'exemplo' } })).status, 409, 'nothing is saved on the example client');
   const health = (await call(m.health, 'GET', '/api/staff/health')).data;
   assert.equal(health.bot, null, 'no claim about the bot when the site cannot reach it'); assert.deepEqual(health.failed, { messages: 0, auctions: 0, total: 0 }, 'the failed message was sent on the new attempt');
 
@@ -360,7 +413,7 @@ try {
   assert.equal(importer.importCards('qualquer;coisa\n1;2').cards.length, 0);
   assert.deepEqual(importer.importCards(importer.IMPORT_TEMPLATE).problems, [], 'the template offered for download imports cleanly');
 
-  console.log('PASS: regras (notas por graduadora, título, vencedor, fuso de São Paulo), leilão (rascunho, ordem das cartas, programar, voltar ao rascunho, publicação na ordem, encerramento às 23:30, apuração, voto removido e voto atrasado), correções com auditoria, cancelamento, e mensagens (rascunho, envio, enquete de múltipla escolha, agendamento, edição sem duplicar, cancelamento, falha e nova tentativa, modelos), avisos no grupo (30 minutos, voto no arremate, resultado), voto de cliente bloqueado, segundo lance, duplicar, planilha de resultado, clientes, visão geral, alertas e importação de cartas por planilha.');
+  console.log('PASS: regras (notas por graduadora, título, vencedor, fuso de São Paulo), leilão (rascunho, ordem das cartas, programar, voltar ao rascunho, publicação na ordem, encerramento às 23:30, apuração, voto removido e voto atrasado), correções com auditoria, cancelamento, e mensagens (rascunho, envio, enquete de múltipla escolha, agendamento, edição sem duplicar, cancelamento, falha e nova tentativa, modelos), avisos no grupo (30 minutos, voto no arremate, resultado), voto de cliente bloqueado, segundo lance, duplicar, planilha de resultado, clientes (pagamento confirmado e desfeito, cofre, pedido de envio e cancelamento), início da equipe, visão geral, dados de exemplo, alertas e importação de cartas por planilha.');
 } finally {
   globalThis.fetch = originalFetch;
   await pg.close();

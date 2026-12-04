@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { money, type Customer } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { Avatar, EmptyState, Notice, Page, PageHeader, PillTabs, Reveal, Surface } from "./panel-kit";
-import { Badge, ErrorBox, Loading, type Tone } from "./panel-ui";
+import { Avatar, EmptyState, Notice, Page, PageHeader, PillTabs, Reveal, Surface } from "../panel-kit";
+import { Badge, ErrorBox, Loading, type Tone } from "../panel-ui";
 
 type Order = { id: string; customer: Customer; mode: string; service: string | null; total_cents: number | null; status: string; created_at: number; paid_at: number | null; paid_by: string | null; capture_method: string | null; shipment_status: string | null; superfrete_id: string | null; tracking: string | null; print_url: string | null; shipment_error: string | null };
 const STATUS: Record<string, [string, Tone]> = { no_cofre: ["No cofre", "info"], aguardando_pagamento: ["Aguardando pagamento", "live"], pago_pronto_envio: ["Pago / pronto para envio", "good"] };
@@ -36,7 +36,7 @@ function ShipmentStatus({ order, busy, onRetry }: { order: Order; busy: boolean;
   </div>;
 }
 
-export default function Staff() {
+export default function Orders() {
   const [storageBytes, setStorageBytes] = useState<number | null>(null);
   const [orders, setOrders] = useState<Order[]>([]), [error, setError] = useState(""), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [filter, setFilter] = useState<string>("all"), [confirm, setConfirm] = useState<Order | null>(null), [cursor, setCursor] = useState<number | null>(null), [ready, setReady] = useState(false), [authorized, setAuthorized] = useState(false);
   const load = useCallback(async (before?: number) => {
@@ -71,7 +71,7 @@ export default function Staff() {
   }
   const visible = orders.filter(o => filter === "all" || o.status === filter);
   return <Page>
-    <PageHeader title="Pedidos" description="Acompanhe pagamentos e etiquetas. A InfinitePay confirma os recebimentos automaticamente.">
+    <PageHeader title="Pedidos" description="Pedidos de envio feitos pelos clientes a partir do cofre: pagamento do frete e etiqueta. A InfinitePay confirma os recebimentos automaticamente.">
       {authorized && <>
         <Button variant="outline" size="icon" onClick={() => load()} disabled={loading} aria-label="Atualizar pedidos" title="Atualizar pedidos"><RefreshCw className={loading ? "animate-spin" : ""}/></Button>
         <Button asChild><a href="/api/staff/spreadsheet"><Download/> Planilha de pagos</a></Button>
@@ -88,7 +88,7 @@ export default function Staff() {
       </Notice>}
       <Reveal delay={0.05} className="grid gap-4">
         <PillTabs value={filter} onChange={setFilter} items={FILTERS} label="Filtrar pedidos por status"/>
-        {visible.length === 0 ? (loading ? <Loading what="Carregando solicitações…"/> : <EmptyState icon={Package} title="Nenhuma solicitação nesta categoria" description="Os pedidos feitos pelo formulário do site aparecem aqui."/>) : <Surface flush aria-label="Pedidos">
+        {visible.length === 0 ? (loading ? <Loading what="Carregando solicitações…"/> : <EmptyState icon={Package} title="Nenhuma solicitação nesta categoria" description="Os pedidos de envio que os clientes fazem no cofre aparecem aqui."/>) : <Surface flush aria-label="Pedidos">
           <Table className="min-w-[1000px] table-fixed">
             <TableHeader><TableRow><TableHead className="w-[22%]">Cliente</TableHead><TableHead className="w-[13%]">Telefone</TableHead><TableHead className="w-[10%]">Modalidade</TableHead><TableHead className="w-[9%]">Valor</TableHead><TableHead className="w-[20%]">Status</TableHead><TableHead className="w-[26%]">Ação / etiqueta</TableHead></TableRow></TableHeader>
             <TableBody>{visible.map(o => {

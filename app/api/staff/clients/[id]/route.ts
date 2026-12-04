@@ -1,35 +1,37 @@
 import { z } from "zod";
 import { AppError, db, failure, json, readBody, requireStaff, sameOrigin } from "@/lib/server";
+import { SAMPLE_CLIENT, clientData } from "@/lib/reports";
+import { setCardsPaid } from "@/lib/vault";
 
 type Context = { params: Promise<{ id: string }> };
 
-/** One participant: contact, status, staff notes and every card they won. */
+/** One participant: contact, shipping data, staff notes, every card they won (paid or not, in the vault or shipped) and their shipments. */
 export async function GET(_req: Request, context: Context) {
   try {
     await requireStaff();
-    const { id } = await context.params;
-    const client = await db().prepare("SELECT id,name,phone,pending_phone,email,status,notes,created_at FROM participants WHERE id=?").bind(id).first();
-    if (!client) throw new AppError("Cliente não encontrado.", 404);
-    const [awards, activity] = await Promise.all([
-      db().prepare(`SELECT w.id,w.amount_cents,w.source,a.id AS auction_id,a.name AS auction_name,a.ends_at,c.name,c.number,c.kind,c.condition,c.grader,c.grade
-        FROM auction_awards w JOIN auction_cards c ON c.id=w.card_id JOIN auctions a ON a.id=w.auction_id
-        WHERE w.participant_id=? ORDER BY a.ends_at DESC, c.position`).bind(id).all(),
-      db().prepare(`SELECT count(*) AS votes, count(DISTINCT c.auction_id) AS auctions, max(e.voted_at) AS last_vote_at
-        FROM poll_vote_events e LEFT JOIN auction_cards c ON c.poll_id=e.poll_id WHERE e.participant_id=?`).bind(id).first(),
-    ]);
-    return json({ client, awards: awards.results, activity });
+    return json(await clientData((await context.params).id));
   } catch (error) { return failure(error); }
 }
 
-const updateSchema = z.object({ status: z.enum(["active", "blocked"]).optional(), notes: z.string().trim().max(2000, "Observação muito longa.").optional() });
+const updateSchema = z.object({
+  status: z.enum(["active", "blocked"]).optional(), notes: z.string().trim().max(2000, "Observação muito longa.").optional(),
+  // Confirms (paid: true) or undoes the payment of cards the participant won.
+  payment: z.object({ awardIds: z.array(z.string().uuid()).min(1).max(500), paid: z.boolean() }).optional(),
+});
 
-/** Blocks or unblocks a participant (blocked votes never win a card) and saves staff notes. */
+/** Blocks or unblocks a participant (blocked votes never win a card), saves staff notes and confirms payments. */
 export async function POST(req: Request, context: Context) {
   try {
     sameOrigin(req);
-    await requireStaff();
+    const admin = await requireStaff();
     const { id } = await context.params;
-    const input = updateSchema.parse(await readBody(req));
+    if (id === SAMPLE_CLIENT) throw new AppError("Este é um cliente de exemplo: nada é salvo nele.", 409);
+    const input = updateSchema.parse(await readBody(req, 64 * 1024));
+    if (input.payment) {
+      const changed = await setCardsPaid(id, input.payment.awardIds, input.payment.paid, admin.email);
+      if (!changed) throw new AppError(input.payment.paid ? "Nenhum pagamento pendente foi encontrado. Atualize a página." : "Só dá para desfazer o pagamento de cartas que ainda estão no cofre.", 409);
+      return json({ ok: true, changed });
+    }
     const result = await db().prepare("UPDATE participants SET status=COALESCE(?,status), notes=COALESCE(?,notes), updated_at=? WHERE id=?")
       .bind(input.status ?? null, input.notes ?? null, Date.now(), id).run();
     if (!result.meta.changes) throw new AppError("Cliente não encontrado.", 404);
