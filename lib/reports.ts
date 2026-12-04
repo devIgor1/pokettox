@@ -68,29 +68,85 @@ export async function homeData(forceSample = false, now = Date.now()): Promise<H
 }
 
 // ---------- clients ----------
-export type ClientRow = {
+/** What the store recorded about one participant. `on_time` and `late` count awards against their auction's payment deadline. */
+export type ClientStats = {
   id: string; name: string | null; phone: string | null; email: string | null; status: string;
-  awards: number; auctions: number; total_cents: number; pending_cents: number; vault_cards: number; last_vote_at: number | null;
+  /** Where the participant lives: city and state (UF) of the main address, when there is one. */
+  city: string | null; state: string | null;
+  awards: number; auctions: number; total_cents: number; paid_cents: number; pending_cents: number; vault_cards: number;
+  on_time: number; late: number; last_vote_at: number | null;
 };
+export type ClientTier = "ouro" | "prata" | "bronze" | "atencao";
+/** A client with their place in the ranking. Who never won a card has no score, tier or position. */
+export type ClientRow = ClientStats & {
+  score: number | null; tier: ClientTier | null; position: number | null;
+  /** Points behind the score: volume won (up to 40), share already paid (up to 30), paid within the deadline (up to 30). */
+  points: { volume: number; paid: number; punctual: number } | null;
+};
+export const CLIENT_SORTS = ["rank", "total", "cards", "vote"] as const;
+export type ClientSort = typeof CLIENT_SORTS[number];
+export type ClientFilter = { q?: string; state?: string; pending?: boolean; sort?: ClientSort };
+export type ClientList = { clients: ClientRow[]; regions: { state: string; clients: number }[]; total: number; sample: boolean };
 const MAX_CLIENTS = 300;
-/** Participants with what they won so far (biggest buyers first). `q` filters by name, phone or e-mail. */
-export async function clientRows(q: string, forceSample = false, now = Date.now()): Promise<{ clients: ClientRow[]; sample: boolean }> {
-  if (forceSample) return { clients: sampleClients(now), sample: true };
-  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`, digits = q.replace(/\D/g, "");
-  const rows = await db().prepare(`SELECT p.id,p.name,p.phone,p.email,p.status,
-      (SELECT count(*) FROM auction_awards w WHERE w.participant_id=p.id) AS awards,
-      (SELECT count(DISTINCT w.auction_id) FROM auction_awards w WHERE w.participant_id=p.id) AS auctions,
-      (SELECT COALESCE(sum(w.amount_cents),0) FROM auction_awards w WHERE w.participant_id=p.id) AS total_cents,
-      (SELECT COALESCE(sum(w.amount_cents),0) FROM auction_awards w JOIN auctions a ON a.id=w.auction_id AND a.status='finished' WHERE w.participant_id=p.id AND w.paid_at IS NULL) AS pending_cents,
-      (SELECT count(*) FROM auction_awards w WHERE w.participant_id=p.id AND w.paid_at IS NOT NULL AND w.order_id IS NULL) AS vault_cards,
-      (SELECT max(e.voted_at) FROM poll_vote_events e WHERE e.participant_id=p.id) AS last_vote_at
+
+/**
+ * Scores who already won a card, from 0 to 100, and numbers them from the best score down:
+ * up to 40 points for the total won (place among the buyers), up to 30 for the share of it already paid,
+ * up to 30 for the awards paid within the deadline (who was never late keeps all 30).
+ */
+export function rankClients(rows: ClientStats[]): ClientRow[] {
+  const totals = rows.filter(r => r.awards > 0).map(r => r.total_cents);
+  const scored = rows.map((r): ClientRow => {
+    if (!r.awards) return { ...r, score: null, tier: null, position: null, points: null };
+    const owed = r.paid_cents + r.pending_cents, judged = r.on_time + r.late;
+    const points = {
+      volume: Math.round(40 * totals.filter(t => t <= r.total_cents).length / totals.length),
+      paid: Math.round(30 * (owed ? r.paid_cents / owed : 1)),
+      punctual: Math.round(30 * (judged ? r.on_time / judged : 1)),
+    };
+    const score = points.volume + points.paid + points.punctual;
+    return { ...r, score, tier: score >= 80 ? "ouro" : score >= 60 ? "prata" : score >= 40 ? "bronze" : "atencao", position: null, points };
+  });
+  scored.filter(r => r.score !== null).sort((a, b) => b.score! - a.score! || b.total_cents - a.total_cents || b.awards - a.awards)
+    .forEach((r, i) => { r.position = i + 1; });
+  return scored;
+}
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const SORTS: Record<ClientSort, (a: ClientRow, b: ClientRow) => number> = {
+  rank: (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity),
+  total: (a, b) => b.total_cents - a.total_cents,
+  cards: (a, b) => b.awards - a.awards,
+  vote: (a, b) => (b.last_vote_at ?? 0) - (a.last_vote_at ?? 0),
+};
+/**
+ * Participants with what they won, owe and keep, and their place in the ranking. The ranking always counts
+ * everyone; the filter (name, phone or e-mail; state; only who owes) and the order only choose what is listed.
+ */
+export async function clientRows(filter: ClientFilter = {}, forceSample = false, now = Date.now()): Promise<ClientList> {
+  const due = "a.ends_at + a.payment_days * 86400000::bigint";
+  const stored = forceSample ? [] : (await db().prepare(`SELECT p.id,p.name,p.phone,p.email,p.status,ad.city,ad.state,
+      COALESCE(w.awards,0) AS awards, COALESCE(w.auctions,0) AS auctions, COALESCE(w.total_cents,0) AS total_cents, COALESCE(w.paid_cents,0) AS paid_cents,
+      COALESCE(w.pending_cents,0) AS pending_cents, COALESCE(w.vault_cards,0) AS vault_cards, COALESCE(w.on_time,0) AS on_time, COALESCE(w.late,0) AS late, v.last_vote_at
     FROM participants p
-    WHERE ? = '' OR p.name ILIKE ? OR p.email ILIKE ? OR (? <> '' AND p.phone LIKE ?)
-    ORDER BY total_cents DESC, last_vote_at DESC NULLS LAST, p.name NULLS LAST LIMIT ${MAX_CLIENTS}`)
-    .bind(q, like, like, digits, `%${digits}%`).all<ClientRow>();
-  // Examples only while nobody exists at all; a search with no match is a real, empty answer.
-  if (!rows.results.length && !q && !await db().prepare("SELECT 1 AS x FROM participants LIMIT 1").first()) return { clients: sampleClients(now), sample: true };
-  return { clients: rows.results, sample: false };
+    LEFT JOIN LATERAL (SELECT city,state FROM addresses WHERE participant_id=p.id ORDER BY is_default DESC, created_at ASC LIMIT 1) ad ON true
+    LEFT JOIN (SELECT w.participant_id, count(*) AS awards, count(DISTINCT w.auction_id) AS auctions, sum(w.amount_cents) AS total_cents,
+        sum(w.amount_cents) FILTER (WHERE w.paid_at IS NOT NULL) AS paid_cents,
+        sum(w.amount_cents) FILTER (WHERE w.paid_at IS NULL AND a.status='finished') AS pending_cents,
+        count(*) FILTER (WHERE w.paid_at IS NOT NULL AND w.order_id IS NULL) AS vault_cards,
+        count(*) FILTER (WHERE w.paid_at IS NOT NULL AND w.paid_at <= ${due}) AS on_time,
+        count(*) FILTER (WHERE a.status='finished' AND COALESCE(w.paid_at, ?::bigint) > ${due}) AS late
+      FROM auction_awards w JOIN auctions a ON a.id=w.auction_id WHERE w.participant_id IS NOT NULL GROUP BY 1) w ON w.participant_id=p.id
+    LEFT JOIN (SELECT participant_id, max(voted_at) AS last_vote_at FROM poll_vote_events WHERE participant_id IS NOT NULL GROUP BY 1) v ON v.participant_id=p.id`)
+    .bind(now).all<ClientStats>()).results;
+  // Examples only while nobody exists at all; a filter with no match is a real, empty answer.
+  const sample = stored.length === 0, all = rankClients(sample ? sampleClients(now) : stored);
+  const q = plain(filter.q ?? ""), digits = q.replace(/\D/g, "");
+  const regions = new Map<string, number>();
+  for (const c of all) if (c.state) regions.set(c.state, (regions.get(c.state) ?? 0) + 1);
+  const clients = all.filter(c => (!q || plain(c.name ?? "").includes(q) || plain(c.email ?? "").includes(q) || Boolean(digits && c.phone?.includes(digits)))
+    && (!filter.state || c.state === filter.state) && (!filter.pending || c.pending_cents > 0))
+    .sort((a, b) => SORTS[filter.sort ?? "rank"](a, b) || b.total_cents - a.total_cents || (b.last_vote_at ?? 0) - (a.last_vote_at ?? 0) || (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff", "pt-BR"));
+  return { clients: clients.slice(0, MAX_CLIENTS), regions: [...regions].map(([state, n]) => ({ state, clients: n })).sort((a, b) => a.state.localeCompare(b.state)), total: clients.length, sample };
 }
 
 export type ClientData = {
@@ -129,6 +185,8 @@ export type OverviewData = {
   buyers: { id: string; name: string | null; phone: string | null; auctions: number; cards: number; total_cents: number }[];
   kinds: { kind: string; cards: number; sold: number; total_cents: number }[];
   languages: { language: string; cards: number; sold: number; total_cents: number }[];
+  /** Sales per owner of the cards (consigned or the store's own). `id` null gathers the cards with no owner informed. */
+  owners: { id: string | null; name: string | null; cards: number; sold: number; total_cents: number; paid_cents: number; commission_cents: number; payout_cents: number }[];
   sample: boolean;
 };
 const LIST_MAX = 100;
@@ -143,7 +201,7 @@ export async function overviewData(forceSample = false, now = Date.now()): Promi
     AND NOT EXISTS (SELECT 1 FROM participants pa WHERE pa.id=e.participant_id AND pa.status='blocked')`;
   const breakdown = (column: string) => `SELECT c.${column}, count(*) AS cards, count(w.id) AS sold, COALESCE(sum(w.amount_cents),0) AS total_cents
     FROM auction_cards c ${finished} LEFT JOIN auction_awards w ON w.card_id=c.id WHERE c.status IN ('sold','unsold') GROUP BY 1 ORDER BY total_cents DESC, cards DESC`;
-  const [totals, votes, months, auctions, top, disputed, buyers, kinds, languages] = await Promise.all([
+  const [totals, votes, months, auctions, top, disputed, buyers, kinds, languages, owners] = await Promise.all([
     db().prepare(`SELECT (SELECT count(*) FROM auctions WHERE status='finished') AS auctions,
         (SELECT count(*) FROM auction_cards c ${finished} WHERE c.status IN ('sold','unsold')) AS published,
         count(*) AS sold, COALESCE(sum(w.amount_cents),0) AS total_cents, COALESCE(sum(c.base_cents),0) AS base_cents,
@@ -169,11 +227,18 @@ export async function overviewData(forceSample = false, now = Date.now()): Promi
       ORDER BY total_cents DESC, auctions DESC LIMIT ${LIST_MAX}`).all<OverviewData["buyers"][number]>(),
     db().prepare(breakdown("kind")).all<OverviewData["kinds"][number]>(),
     db().prepare(breakdown("language")).all<OverviewData["languages"][number]>(),
+    // The store's commission is each card's own percentage over what it sold for, rounded per card (as in the auction page).
+    db().prepare(`SELECT o.id,o.name,count(*) AS cards,count(w.id) AS sold,COALESCE(sum(w.amount_cents),0) AS total_cents,
+        COALESCE(sum(w.amount_cents) FILTER (WHERE w.paid_at IS NOT NULL),0) AS paid_cents,
+        COALESCE(sum(round(w.amount_cents * c.commission_bps / 10000.0)),0)::bigint AS commission_cents
+      FROM auction_cards c ${finished} LEFT JOIN card_owners o ON o.id=c.owner_id LEFT JOIN auction_awards w ON w.card_id=c.id
+      WHERE c.status IN ('sold','unsold') GROUP BY o.id,o.name ORDER BY (o.id IS NULL), total_cents DESC, cards DESC`).all<Omit<OverviewData["owners"][number], "payout_cents">>(),
   ]);
   if (!totals?.auctions) return sampleOverview(now);
   return {
     totals: { ...totals, bids: votes?.bids ?? 0, participants: votes?.participants ?? 0 },
     months: months.results.reverse(), auctions: auctions.results, top: top.results, disputed: disputed.results, buyers: buyers.results,
-    kinds: kinds.results, languages: languages.results, sample: false,
+    kinds: kinds.results, languages: languages.results,
+    owners: owners.results.map(o => ({ ...o, commission_cents: Number(o.commission_cents), payout_cents: o.total_cents - Number(o.commission_cents) })), sample: false,
   };
 }

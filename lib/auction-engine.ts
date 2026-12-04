@@ -2,7 +2,7 @@
 // Shared by the site and the bot worker. No `next/*` imports here.
 import { randomUUID } from "node:crypto";
 import { database, type Client, type Statement } from "./pg";
-import { bidOptions, bidValues, cardLabel, cardProblem, cardState, cardTitle, formatMoney, standing, type Bid, type CardData } from "./auction";
+import { bidOptions, bidValues, cardLabel, cardProblem, cardState, cardTitle, commissionCents, formatMoney, standing, type Bid, type CardData } from "./auction";
 import { cardStatements, isVideoUrl, outboxInsert, phoneJid, type ImagePayload, type TextPayload } from "./bot-shared";
 
 import { spParts } from "./time";
@@ -22,13 +22,14 @@ const marks = (values: unknown[]) => values.map(() => "?").join(",");
 export type AuctionRow = {
   id: string; name: string; chat_jid: string | null; starts_at: number | null; ends_at: number | null; status: string;
   spoilers: string; published_at: number | null; finished_at: number | null; cancelled_at: number | null; created_at: number; updated_at: number;
-  notify_reminder: number; notify_buyout: number; notify_results: number;
+  notify_reminder: number; notify_buyout: number; notify_results: number; payment_days: number;
 };
 export type CardRow = {
   id: string; auction_id: string; position: number; name: string; number: string | null; language: string;
   kind: string; condition: string | null; grader: string | null; grade: string | null;
   base_cents: number | null; start_cents: number | null; increment_cents: number | null;
   front_url: string | null; back_url: string | null; media_url: string | null; poll_id: string | null; status: string;
+  owner_id: string | null; commission_bps: number;
 };
 export const cardData = (c: CardRow): CardData => ({
   name: c.name, number: c.number, language: c.language, kind: c.kind, condition: c.condition,
@@ -230,10 +231,10 @@ export async function announceBuyout(pollMessageId: string, now = Date.now()) {
 export async function duplicateAuction(id: string, adminId: string, now = Date.now()) {
   const copy = randomUUID();
   const results = await db().batch([
-    db().prepare(`INSERT INTO auctions (id,name,chat_jid,status,spoilers,notify_reminder,notify_buyout,notify_results,created_by,created_at,updated_at)
-      SELECT ?, left('Cópia de ' || name, 120), chat_jid, 'draft', spoilers, notify_reminder, notify_buyout, notify_results, ?, ?::bigint, ?::bigint FROM auctions WHERE id=?`).bind(copy, adminId, now, now, id),
-    db().prepare(`INSERT INTO auction_cards (id,auction_id,position,name,number,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,media_url,status,created_at,updated_at)
-      SELECT gen_random_uuid()::text, ?, position, name, number, language, kind, condition, grader, grade, base_cents, start_cents, increment_cents, front_url, back_url, media_url, 'pending', ?::bigint, ?::bigint
+    db().prepare(`INSERT INTO auctions (id,name,chat_jid,status,spoilers,notify_reminder,notify_buyout,notify_results,payment_days,created_by,created_at,updated_at)
+      SELECT ?, left('Cópia de ' || name, 120), chat_jid, 'draft', spoilers, notify_reminder, notify_buyout, notify_results, payment_days, ?, ?::bigint, ?::bigint FROM auctions WHERE id=?`).bind(copy, adminId, now, now, id),
+    db().prepare(`INSERT INTO auction_cards (id,auction_id,position,name,number,language,kind,condition,grader,grade,base_cents,start_cents,increment_cents,front_url,back_url,media_url,owner_id,commission_bps,status,created_at,updated_at)
+      SELECT gen_random_uuid()::text, ?, position, name, number, language, kind, condition, grader, grade, base_cents, start_cents, increment_cents, front_url, back_url, media_url, owner_id, commission_bps, 'pending', ?::bigint, ?::bigint
       FROM auction_cards WHERE auction_id=?`).bind(copy, now, now, id),
   ]);
   if (!results[0].meta.changes) throw new AuctionError("Leilão não encontrado.", 404);
@@ -249,12 +250,14 @@ export async function auctionDetail(id: string) {
   const auction = await db().prepare("SELECT a.*, g.subject FROM auctions a LEFT JOIN bot_groups g ON g.jid=a.chat_jid WHERE a.id=?").bind(id).first<AuctionRow & { subject: string | null }>();
   if (!auction) return null;
   const cards = await cardsOf(id);
-  const [{ polls, events }, awards, audit] = await Promise.all([
+  const [{ polls, events }, awards, audit, ownerRows] = await Promise.all([
     votesOf(cards.map(c => c.poll_id).filter((p): p is string => Boolean(p))),
     db().prepare(`SELECT w.id,w.card_id,w.participant_id,w.voter_jid,w.voter_phone,w.amount_cents,w.source,pa.name,pa.phone
       FROM auction_awards w LEFT JOIN participants pa ON pa.id=w.participant_id WHERE w.auction_id=?`).bind(id).all<AwardRow>(),
     db().prepare("SELECT id,admin_email,entity_id,action,before,after,reason,created_at FROM audit_log WHERE auction_id=? ORDER BY created_at DESC LIMIT 200").bind(id).all<{ id: string; admin_email: string; entity_id: string; action: string; before: string | null; after: string | null; reason: string; created_at: number }>(),
+    db().prepare("SELECT id,name FROM card_owners WHERE id IN (SELECT owner_id FROM auction_cards WHERE auction_id=?)").bind(id).all<{ id: string; name: string }>(),
   ]);
+  const ownerNames = new Map(ownerRows.results.map(o => [o.id, o.name]));
   const live = auction.status === "running";
   const people = new Map<string, Person>(), voters = new Set<string>();
   const person = (participantId: string | null, voterJid: string | null, name: string | null, phone: string | null) => {
@@ -284,7 +287,7 @@ export async function auctionDetail(id: string) {
       return { person: person(vote.participant_id, vote.voter_jid, vote.name, vote.voter_phone), amount_cents: bidValues(card.start_cents ?? 0, card.increment_cents ?? 0)[next.index] };
     };
     return {
-      ...card, state: cardState(data), label: cardLabel(data), title: cardProblem(data) ? null : cardTitle(data), options,
+      ...card, owner_name: card.owner_id ? ownerNames.get(card.owner_id) ?? null : null, state: cardState(data), label: cardLabel(data), title: cardProblem(data) ? null : cardTitle(data), options,
       published: Boolean(poll?.sent_at), bids: current.bids, runner_up: runnerUp(),
       final_cents: award ? award.amount_cents : leading ? bidValues(card.start_cents ?? 0, card.increment_cents ?? 0)[current.leader!.index] : null,
       winner, provisional: Boolean(leading), source: award?.source ?? null,
@@ -294,9 +297,15 @@ export async function auctionDetail(id: string) {
   const won = cardViews.filter(c => c.winner && c.final_cents !== null);
   const buyers = [...new Set(won.map(c => c.winner!.key))].map(key => {
     const mine = won.filter(c => c.winner!.key === key);
-    return { ...people.get(key)!, cards: mine.map(c => ({ card_id: c.id, label: c.label, state: c.state, amount_cents: c.final_cents!, provisional: c.provisional })), count: mine.length, total_cents: mine.reduce((sum, c) => sum + c.final_cents!, 0) };
+    return { ...people.get(key)!, cards: mine.map(c => ({ card_id: c.id, label: c.label, name: c.name, number: c.number, state: c.state, amount_cents: c.final_cents!, provisional: c.provisional })), count: mine.length, total_cents: mine.reduce((sum, c) => sum + c.final_cents!, 0) };
   });
   const published = cardViews.filter(c => c.published).length, total = won.reduce((sum, c) => sum + c.final_cents!, 0);
+  // What each owner sold here, what the store keeps (each card's own commission) and what goes back to the owner.
+  const ownerSplit = [...new Set(cardViews.map(c => c.owner_id))].map(ownerId => {
+    const mine = cardViews.filter(c => c.owner_id === ownerId), sold = mine.filter(c => c.winner && c.final_cents !== null);
+    const gross = sold.reduce((sum, c) => sum + c.final_cents!, 0), commission = sold.reduce((sum, c) => sum + commissionCents(c.final_cents!, c.commission_bps), 0);
+    return { id: ownerId, name: ownerId ? ownerNames.get(ownerId) ?? null : null, cards: mine.length, sold: sold.length, total_cents: gross, commission_cents: commission, payout_cents: gross - commission };
+  }).sort((a, b) => Number(a.id === null) - Number(b.id === null) || b.total_cents - a.total_cents);
   return {
     auction: { ...auction, spoilers: JSON.parse(auction.spoilers) as string[] },
     cards: cardViews, people: [...people.values()],
@@ -306,7 +315,7 @@ export async function auctionDetail(id: string) {
       sold_percent: published ? Math.round(won.length / published * 1000) / 10 : 0,
       average_cents: won.length ? Math.round(total / won.length) : 0, participants: voters.size, buyers: buyers.length,
     },
-    buyers: [...buyers].sort((a, b) => b.total_cents - a.total_cents || b.count - a.count),
+    buyers: [...buyers].sort((a, b) => b.total_cents - a.total_cents || b.count - a.count), owner_split: ownerSplit,
     audit: audit.results.map(a => ({ ...a, before: a.before ? JSON.parse(a.before) : null, after: a.after ? JSON.parse(a.after) : null })),
   };
 }

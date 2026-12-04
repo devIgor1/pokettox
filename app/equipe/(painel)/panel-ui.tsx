@@ -42,7 +42,7 @@ export function useLoad<T>(path: string, everyMs = 0) {
 const FILE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" };
 const MAX_FILE_MB = 16, MAX_ORIGINAL_MB = 40;
 /** Sends one file from the browser straight to storage (photos are reduced first) and returns its address. */
-export async function storeFile(original: File, folder: "cartas" | "leiloes" | "mensagens", video = false) {
+export async function storeFile(original: File, folder: "cartas" | "leiloes" | "mensagens" | "banners", video = false) {
   if (!FILE_EXT[original.type] || (!video && original.type === "video/mp4")) throw new Error(`Use foto JPG, PNG ou WebP${video ? ", ou vídeo MP4" : ""}.`);
   if (original.size > MAX_ORIGINAL_MB * 1024 * 1024) throw new Error(`O arquivo passa de ${MAX_ORIGINAL_MB} MB.`);
   const file = await reducePhoto(original);
@@ -56,7 +56,7 @@ export const isVideo = (url: string) => /[.]mp4($|[?])/i.test(url);
 
 /** Tile that uploads the chosen files right away and reports each stored address. */
 export function UploadButton({ folder, label, multiple, video, disabled, onStored, onError, className }: {
-  folder: "cartas" | "leiloes" | "mensagens"; label: string; multiple?: boolean; video?: boolean; disabled?: boolean;
+  folder: "cartas" | "leiloes" | "mensagens" | "banners"; label: string; multiple?: boolean; video?: boolean; disabled?: boolean;
   onStored: (url: string) => void; onError: (message: string) => void; className?: string;
 }) {
   const [busy, setBusy] = useState(false), input = useRef<HTMLInputElement>(null);

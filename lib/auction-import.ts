@@ -1,17 +1,19 @@
 // Cards from a spreadsheet (CSV) into an auction draft. Pure functions, used in the browser.
-import { CARD_CONDITIONS, CARD_LANGUAGES, normalGrade, parseMoney, suggestedIncrement } from "./auction";
+import { CARD_CONDITIONS, CARD_LANGUAGES, normalGrade, parseMoney, parsePercent, suggestedIncrement } from "./auction";
 
-export const IMPORT_COLUMNS = ["nome", "numeracao", "idioma", "tipo", "condicao", "graduadora", "nota", "valor_base", "valor_inicial", "incremento"] as const;
+export const IMPORT_COLUMNS = ["nome", "numeracao", "idioma", "tipo", "condicao", "graduadora", "nota", "valor_base", "valor_inicial", "incremento", "dono", "comissao"] as const;
 /** Example file offered for download: the header and two lines showing a raw and a graded card. */
 export const IMPORT_TEMPLATE = "﻿" + [IMPORT_COLUMNS.join(";"),
-  "Charizard ex;223/197;PT;raw;NM;;;1200;500;50",
-  "Pikachu;025/165;JP;graduada;;PSA;9;400;150;",
+  "Charizard ex;223/197;PT;raw;NM;;;1200;500;50;;",
+  "Pikachu;025/165;JP;graduada;;PSA;9;400;150;;Fulano (consignado);15",
 ].join("\r\n");
 export const IMPORT_MAX_ROWS = 200;
 
 export type ImportedCard = {
   name: string; number: string; language: string; kind: "raw" | "graded"; condition: string | null; grader: string | null; grade: string | null;
   baseCents: number | null; startCents: number | null; incrementCents: number | null;
+  /** Name of the owner as typed (matched to the register by whoever imports) and the commission, when the sheet says one. */
+  ownerName: string; commissionBps: number | null;
 };
 
 /** Splits CSV text into rows of cells. Accepts ";" or "," as the separator (whichever the header uses) and quoted cells. */
@@ -45,6 +47,7 @@ const ALIASES: Record<string, typeof IMPORT_COLUMNS[number]> = {
   tipo: "tipo", condicao: "condicao", estado: "condicao", graduadora: "graduadora", nota: "nota",
   valorbase: "valor_base", liga: "valor_base", valorliga: "valor_base", ebay: "valor_base", valorebay: "valor_base",
   valorinicial: "valor_inicial", lanceinicial: "valor_inicial", inicial: "valor_inicial", incremento: "incremento", aumento: "incremento",
+  dono: "dono", proprietario: "dono", consignante: "dono", comissao: "comissao", percentual: "comissao",
 };
 
 /**
@@ -74,11 +77,14 @@ export function importCards(text: string) {
       if (get(column) && money[column] === null) bad = `valor "${get(column)}" inválido em ${column}`;
     }
     if (bad) { fail(bad); continue; }
+    const commissionBps = get("comissao") ? parsePercent(get("comissao")) : null;
+    if (get("comissao") && commissionBps === null) { fail(`comissão "${get("comissao")}" inválida (use um percentual de 0 a 100)`); continue; }
     cards.push({
       name, number: get("numeracao").slice(0, 40), language, kind,
       condition: kind === "raw" ? condition : null, grader: kind === "graded" ? grader || null : null, grade: kind === "graded" && get("nota") ? normalGrade(get("nota")).slice(0, 5) : null,
       baseCents: money.valor_base, startCents: money.valor_inicial,
       incrementCents: money.incremento ?? (money.valor_inicial ? suggestedIncrement(money.valor_inicial) : null),
+      ownerName: get("dono").slice(0, 80), commissionBps,
     });
   }
   return { cards, problems };

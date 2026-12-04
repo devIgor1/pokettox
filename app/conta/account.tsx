@@ -2,11 +2,12 @@
 // Shared by the participant pages (Cofre and Perfil): loading the account, saving, and the page frame.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import AccountMenu from "../account-menu";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { FlaskConical, LoaderCircle, LogOut } from "lucide-react";
+import { FlaskConical, LoaderCircle } from "lucide-react";
 import type { Account } from "@/app/api/account/route";
 import type { Participant } from "@/lib/participant-session";
-import { SiteFooter, SiteHeader } from "../site-chrome";
+import { SiteFooter, SiteHeader, siteNav } from "../site-chrome";
 
 export type { Account };
 /** 5511999990000 → (11) 99999-0000 */
@@ -52,19 +53,10 @@ export function useAccount(sample = false) {
   return { account, error, reload, setParticipant };
 }
 
-/** Header with the two pages of the account, the page itself and the footer. */
-export function AccountFrame({ current, name, error, loading, children }: { current: "cofre" | "perfil"; name?: string | null; error: string; loading: boolean; children: ReactNode }) {
-  const router = useRouter(), [leaving, setLeaving] = useState(false);
-  async function logout() {
-    setLeaving(true);
-    try { await send("/api/account/logout", "POST", {}); router.replace("/"); } catch { setLeaving(false); }
-  }
+/** The same header as the home page (its sections, the vault button and the menu of the account), the page itself and the footer. */
+export function AccountFrame({ name, error, loading, children }: { name?: string | null; error: string; loading: boolean; children: ReactNode }) {
   return <>
-    <SiteHeader nav={[{ href: "/conta/cofre", label: "Cofre", current: current === "cofre" }, { href: "/conta/perfil", label: "Perfil", current: current === "perfil" }]}>
-      <span className="ac-user">{name && <span className="ac-user-name" title={name}>{name.split(" ")[0]}</span>}
-        <button type="button" className="st-btn st-btn-quiet st-btn-small" onClick={logout} disabled={leaving}><LogOut size={16}/>{leaving ? "Saindo…" : "Sair"}</button>
-      </span>
-    </SiteHeader>
+    <SiteHeader sections nav={siteNav()}><AccountMenu name={name}/></SiteHeader>
     <main className="ac-shell">
       {error && <p className="error-box" role="alert">{error}</p>}
       {loading && !error && <p className="ac-loading" role="status"><LoaderCircle className="spin" size={18}/> Carregando sua conta…</p>}

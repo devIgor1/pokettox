@@ -19,13 +19,15 @@ const AWARD_FROM = `FROM auction_awards w JOIN auction_cards c ON c.id=w.card_id
 
 export type VaultCard = {
   id: string; auction_id: string; auction_name: string; ends_at: number | null;
+  /** Until when the card should be paid: the end of the auction plus its payment days. */
+  due_at: number | null;
   name: string; number: string | null; language: string; kind: string; condition: string | null; grader: string | null; grade: string | null;
   front_url: string | null; amount_cents: number; source: string;
   paid_at: number | null; paid_by: string | null; order_id: string | null; state: AwardState;
 };
 /** Every card a participant won in finished auctions, newest auction first. Nothing counts as won while bids are open. */
 export async function participantCards(participantId: string) {
-  return (await db().prepare(`SELECT w.id,a.id AS auction_id,a.name AS auction_name,a.ends_at,c.name,c.number,c.language,c.kind,c.condition,c.grader,c.grade,
+  return (await db().prepare(`SELECT w.id,a.id AS auction_id,a.name AS auction_name,a.ends_at,a.ends_at + a.payment_days * 86400000::bigint AS due_at,c.name,c.number,c.language,c.kind,c.condition,c.grader,c.grade,
       c.front_url,w.amount_cents,w.source,w.paid_at,w.paid_by,w.order_id,${AWARD_STATE} AS state
     ${AWARD_FROM} WHERE w.participant_id=? AND a.status='finished' ORDER BY a.ends_at DESC, c.position LIMIT 500`).bind(participantId).all<VaultCard>()).results;
 }

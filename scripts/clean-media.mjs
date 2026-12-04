@@ -14,7 +14,7 @@ const token = process.env.BLOB_READ_WRITE_TOKEN, databaseUrl = process.env.DATAB
 if (!token || !databaseUrl) throw new Error('DATABASE_URL and BLOB_READ_WRITE_TOKEN are required (use --env-file).');
 const args = process.argv.slice(2), remove = args.includes('--delete');
 const days = Number(args[args.indexOf('--days') + 1]) > 0 && args.includes('--days') ? Number(args[args.indexOf('--days') + 1]) : 30;
-const FOLDERS = ['cartas/', 'leiloes/', 'mensagens/'];
+const FOLDERS = ['cartas/', 'leiloes/', 'mensagens/', 'banners/'];
 const sql = neon(databaseUrl);
 
 // Every address still in use, from all the places that keep one.
@@ -23,6 +23,7 @@ const keep = value => { if (typeof value === 'string' && value.startsWith('https
 for (const row of await sql`SELECT spoilers FROM auctions`) JSON.parse(row.spoilers).forEach(keep);
 for (const row of await sql`SELECT front_url, back_url, media_url FROM auction_cards`) Object.values(row).forEach(keep);
 for (const row of await sql`SELECT images FROM messages`) JSON.parse(row.images).forEach(keep);
+for (const row of await sql`SELECT image_url, mobile_image_url FROM banners`) Object.values(row).forEach(keep);
 for (const row of await sql`SELECT payload FROM bot_outbox WHERE kind='image' AND status IN ('pending','sending')`) keep(JSON.parse(row.payload).url);
 
 const cutoff = Date.now() - days * 24 * 60 * 60_000, orphans = [];

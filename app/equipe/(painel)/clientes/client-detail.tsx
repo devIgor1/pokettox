@@ -7,11 +7,11 @@ import { Ban, Banknote, Check, CircleDollarSign, MapPin, Package, Save, Undo2, U
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { cardLabel, cardState, formatMoney } from "@/lib/auction";
+import { cardState, formatMoney } from "@/lib/auction";
 import type { ClientData } from "@/lib/reports";
 import { formatDateTime } from "@/lib/time";
 import type { VaultCard, VaultShipment } from "@/lib/vault";
-import { Fact, MediaCard, Notice, Page, PageHeader, Pager, PillTabs, Reveal, SampleNotice, Stat, Surface, usePaged } from "../panel-kit";
+import { CardName, Fact, MediaCard, Notice, Page, PageHeader, Pager, PillTabs, Reveal, SampleNotice, Stat, Surface, usePaged } from "../panel-kit";
 import { Badge, Confirm, ErrorBox, Field, Loading, api, errorText, phoneText, useLoad, type Tone } from "../panel-ui";
 import { BlockedBadge } from "./clients-list";
 
@@ -30,7 +30,7 @@ function shipmentState(s: VaultShipment): [string, Tone] {
 
 function CardCell({ card }: { card: VaultCard }) {
   return <TableCell className="max-w-80 min-w-56 whitespace-normal">
-    <span className="font-medium">{cardLabel(card)}</span><span className="text-muted-foreground"> · {cardState(card)}</span>
+    <CardName name={card.name} number={card.number} state={cardState(card)}/>
     <span className="block text-xs text-muted-foreground">{card.auction_id.startsWith("exemplo") ? card.auction_name : <Link href={`/equipe/leiloes/${card.auction_id}`} className="text-primary hover:underline">{card.auction_name}</Link>}
       {card.ends_at ? ` · encerrado em ${formatDateTime(card.ends_at)}` : ""}{card.source === "staff" ? " · registrado pela equipe" : ""}</span>
   </TableCell>;
@@ -78,8 +78,8 @@ function VaultTab({ all, shipments }: { all: VaultCard[]; shipments: VaultShipme
   return <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
     <Surface title="Guardadas no cofre" note={kept.length ? `${cards(kept.length)}, somando ${formatMoney(sumOf(kept))}. O cliente pede o envio pelo site, em Cofre.` : undefined}>
       {kept.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">Nenhuma carta no cofre agora. As cartas entram aqui quando o pagamento é confirmado.</p>
-        : <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{kept.map(c => <MediaCard key={c.id} dense image={{ src: c.front_url, alt: cardLabel(c), fit: "contain" }} placeholder="Sem foto"
-          title={cardLabel(c)} meta={<><span>{cardState(c)}</span><span>{c.language}</span></>}
+        : <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{kept.map(c => <MediaCard key={c.id} dense image={{ src: c.front_url, alt: c.name, fit: "contain" }} placeholder="Sem foto"
+          title={c.name} meta={<>{c.number && <span>nº {c.number}</span>}<span>{cardState(c)}</span><span>{c.language}</span></>}
           figures={[{ label: "Arremate", value: formatMoney(c.amount_cents) }]} footer={<span className="truncate text-xs text-muted-foreground">{c.auction_name}</span>}/>)}</ul>}
     </Surface>
     <Surface flush title="Envios" note="Pedidos de envio feitos a partir do cofre." actions={<Button asChild size="sm" variant="ghost"><Link href="/equipe/pedidos"><Package/> Abrir pedidos de envio</Link></Button>}>

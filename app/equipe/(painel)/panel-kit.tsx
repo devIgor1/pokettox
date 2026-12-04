@@ -260,6 +260,11 @@ export function SampleSwitch({ on, onChange, hidden }: { on: boolean; onChange: 
   return <Button variant="outline" onClick={() => onChange(!on)} aria-pressed={on}>{on ? <EyeOff/> : <Eye/>} {on ? "Voltar aos dados reais" : "Ver com dados de exemplo"}</Button>;
 }
 
+/** A card in a table or list: the name first; its grade or condition and its number come after, smaller. */
+export function CardName({ name, number, state, className }: { name: string; number?: string | null; state?: string | null; className?: string }) {
+  const details = [state, number && `nº ${number}`].filter(Boolean).join(" · ");
+  return <span className={cn("inline-flex flex-wrap items-baseline gap-x-2", className)}><span className="font-medium">{name}</span>{details && <span className="text-xs text-muted-foreground tabular-nums">{details}</span>}</span>;
+}
 /** Small label over a value, for the fact grids inside cards. */
 export function Fact({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return <div className={cn("min-w-0", className)}>

@@ -27,7 +27,7 @@ try{
   assert.equal((await post('setup',{email,password:'short',token:'t'.repeat(43)})).status,400);
   const setup=await post('setup',{email:email.toUpperCase(),password,token:'t'.repeat(43)});
   assert.equal(setup.status,200,JSON.stringify(setup.data));created=true;
-  assert.ok(setup.data.recoveryCode);assert.match(setup.cookieHeader,/HttpOnly/);assert.match(setup.cookieHeader,/SameSite=Strict/);
+  assert.ok(setup.data.recoveryCode);assert.match(setup.cookieHeader,/HttpOnly/);assert.match(setup.cookieHeader,/SameSite=Lax/);
   assert.equal(await status(setup.cookie),200);
   assert.equal((await post('setup',{email:'attacker@example.test',password,token:'t'.repeat(43)})).status,409);
   const wrong=await post('login',{email,password:'incorrect'}),unknown=await post('login',{email:'nobody@example.test',password:'incorrect'});

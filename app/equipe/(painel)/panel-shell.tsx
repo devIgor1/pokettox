@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { ArrowUpRight, Bot, ChartColumn, Gavel, House, KeyRound, LogOut, Menu, MessageSquareText, Package, PanelLeft, Users, Vault } from "lucide-react";
+import { ArrowUpRight, Bot, ChartColumn, Gavel, House, Images, KeyRound, LogOut, Menu, MessageSquareText, Package, PanelLeft, Users, Vault } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
     { href: "/equipe/mensagens", label: "Mensagens", icon: MessageSquareText },
     { href: "/equipe/clientes", label: "Clientes", icon: Users },
     { href: "/equipe/pedidos", label: "Pedidos de envio", icon: Package },
+    { href: "/equipe/banners", label: "Banners do site", icon: Images },
   ] },
   { label: "Acompanhamento", items: [
     { href: "/equipe/resumo", label: "Visão geral", icon: ChartColumn },

@@ -181,7 +181,7 @@ function PasswordChange() {
 
 export default function ProfilePage() {
   const { account, error, reload, setParticipant } = useAccount();
-  return <AccountFrame current="perfil" name={account?.participant.name} error={error} loading={!account}>
+  return <AccountFrame name={account?.participant.name} error={error} loading={!account}>
     {account && <>
       <div className="ac-title-row"><div>
         <h1 className="ac-title">Seu perfil</h1>
