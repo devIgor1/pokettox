@@ -48,7 +48,7 @@ function Stage({ children }: { children: ReactNode }) {
             <div className="mb-7 flex items-center justify-between gap-3">
               <span className="flex items-center gap-2.5">
                 <span className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-b from-[#ffdf70] to-[#f2b51d] text-[#3b2c04] shadow-[inset_0_1px_0_rgb(255_255_255/.6),0_1px_2px_rgb(0_0_0/.25)]"><Vault className="size-[22px]"/></span>
-                <span className="panel-display text-2xl font-bold">Poké<span className="text-primary">Cofre</span></span>
+                <span className="panel-display text-2xl font-bold">Poké<span className="text-primary">ttox</span></span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"><ShieldCheck className="size-3.5"/> Área da equipe</span>
             </div>
@@ -99,9 +99,9 @@ export default function AuthForm({ mode, initialEmail = "" }: { mode: Mode; init
     finally { setBusy(false); }
   }
   function downloadRecovery() {
-    const file = new Blob([`PokéCofre — código de recuperação\n\n${recoveryCode}\n\nGuarde em local privado. Este código permite redefinir sua senha uma única vez.\nRecuperar acesso: ${window.location.origin}/equipe/recuperar\n`], { type: "text/plain;charset=utf-8" });
+    const file = new Blob([`Pokéttox — código de recuperação\n\n${recoveryCode}\n\nGuarde em local privado. Este código permite redefinir sua senha uma única vez.\nRecuperar acesso: ${window.location.origin}/equipe/recuperar\n`], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(file), anchor = document.createElement("a");
-    anchor.href = url; anchor.download = "pokecofre-codigo-de-recuperacao.txt"; anchor.click();
+    anchor.href = url; anchor.download = "pokettox-codigo-de-recuperacao.txt"; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 

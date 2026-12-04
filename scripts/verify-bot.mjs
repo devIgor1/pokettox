@@ -343,14 +343,14 @@ try {
   assert.equal(codeRes.status, 200, JSON.stringify(codeRes.data));
   const { code } = codeRes.data;
   assert.equal(codeRes.data.botOnline, true);
-  assert.match(code, /^\d{6}$/); assert.equal(codeRes.data.link, `https://wa.me/5511900000001?text=${encodeURIComponent(`Meu código PokéCofre é ${code}`)}`);
+  assert.match(code, /^\d{6}$/); assert.equal(codeRes.data.link, `https://wa.me/5511900000001?text=${encodeURIComponent(`Meu código Pokéttox é ${code}`)}`);
   assert.equal(await m.verify.handlePrivateText('5511911111111', 'oi, tudo bem?'), null, 'no code → silent');
   assert.equal(await m.verify.handlePrivateText(null, code), m.verify.replies.unknownNumber);
   assert.equal(await m.verify.handlePrivateText('5511955555555', code), m.verify.replies.invalid, 'code from another number');
   const wrong = code === '000000' ? '111111' : '000000';
   assert.equal(await m.verify.handlePrivateText('5511911111111', wrong), m.verify.replies.invalid);
   assert.equal((await rows(pg, 'SELECT attempts FROM phone_verifications'))[0].attempts, 1);
-  assert.equal(await m.verify.handlePrivateText('5511911111111', `Meu código PokéCofre é ${code}`), m.verify.replies.done('Ana Colecionadora'));
+  assert.equal(await m.verify.handlePrivateText('5511911111111', `Meu código Pokéttox é ${code}`), m.verify.replies.done('Ana Colecionadora'));
   const [ana2] = await rows(pg, "SELECT * FROM participants WHERE email='ana@example.test'");
   assert.equal(ana2.phone, '5511911111111'); assert.equal(ana2.pending_phone, null);
   assert.equal(ana2.status, 'blocked', 'block on the number carries over'); assert.equal(ana2.notes, 'Não pagou leilão #3');

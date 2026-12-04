@@ -17,6 +17,7 @@ import QRCode from "qrcode";
 import { announceBuyout, nextAuctionEventAt, settleAuctions } from "../lib/auction-engine";
 import { BOT_DEFAULT_PORT, BOT_ID } from "../lib/bot-shared";
 import { database, type Client } from "../lib/pg";
+import { spParts } from "../lib/time";
 import { loadPostgresAuthState, type PostgresAuthState } from "./auth-state";
 import { learnLid, phoneOf, resolvePhone } from "./identity";
 import { nextDueAt, runOnce, sentMessage, takeLogoutRequests } from "./outbox";
@@ -159,6 +160,9 @@ async function syncGroups(s: WASocket) {
     const statements = rows.map(r => db().prepare(`INSERT INTO bot_groups (jid,subject,size,bot_is_admin,addressing_mode,updated_at) VALUES (?,?,?,?,?,?)
       ON CONFLICT (jid) DO UPDATE SET subject=excluded.subject, size=excluded.size, bot_is_admin=excluded.bot_is_admin, addressing_mode=excluded.addressing_mode, updated_at=excluded.updated_at`)
       .bind(...r, now));
+    // One row per group and day: the growth chart of the staff home is drawn from these.
+    const day = spParts(now).date;
+    statements.push(...rows.map(r => db().prepare("INSERT INTO group_sizes (jid,day,size) VALUES (?,?,?) ON CONFLICT (jid,day) DO UPDATE SET size=excluded.size").bind(r[0], day, r[2])));
     if (statements.length) await db().batch(statements);
     await db().prepare("DELETE FROM bot_groups WHERE updated_at<?").bind(now).run(); // groups the bot left
     groupsSnapshot = snapshot;

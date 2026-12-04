@@ -1,4 +1,4 @@
-import { pgTable, text, integer, bigint, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Timestamps are Unix milliseconds (Date.now()), so they need BIGINT.
@@ -16,7 +16,9 @@ export const orders = pgTable("orders", {
   service:text("service"), quoteId:text("quote_id").unique(), totalCents:integer("total_cents"),
   status:text("status").notNull(), createdAt:ms("created_at").notNull(),
   paidAt:ms("paid_at"), paidBy:text("paid_by"),
-}, table => [index("orders_status_created").on(table.status,table.createdAt)]);
+  // Set when a participant asked, from their vault, for cards they won to be shipped (see auction_awards.order_id).
+  participantId:text("participant_id").references(() => participants.id),
+}, table => [index("orders_status_created").on(table.status,table.createdAt), index("orders_participant").on(table.participantId)]);
 export const requestLimits = pgTable("request_limits", { key:text("key").primaryKey(), count:integer("count").notNull(), expiresAt:ms("expires_at").notNull() });
 
 export const orderPayments = pgTable("order_payments", {
@@ -101,6 +103,10 @@ export const botGroups = pgTable("bot_groups", {
   botIsAdmin: integer("bot_is_admin").notNull().default(0), addressingMode: text("addressing_mode"),
   updatedAt: ms("updated_at").notNull(),
 });
+// Members of each group, one row per São Paulo day in which the count was seen: the growth chart of the staff home.
+export const groupSizes = pgTable("group_sizes", {
+  jid: text("jid").notNull(), day: text("day").notNull(), size: integer("size").notNull(),
+}, table => [primaryKey({ columns: [table.jid, table.day] })]);
 // WhatsApp hides phone numbers behind LIDs in many groups; this maps them back (lid jid → phone digits).
 export const jidMap = pgTable("jid_map", { lid: text("lid").primaryKey(), phone: text("phone").notNull(), updatedAt: ms("updated_at").notNull() });
 // Commands from the site to the worker (send text/image/poll, logout). Leased like shipment_jobs.
@@ -192,8 +198,12 @@ export const auctionAwards = pgTable("auction_awards", {
   amountCents: integer("amount_cents").notNull(),
   source: text("source").notNull(), // bot | staff
   voteEventId: text("vote_event_id").references(() => pollVoteEvents.id), // the winning vote (source = bot)
+  // Where the card is after the auction: waiting for payment (paid_at null), in the vault (paid, no order),
+  // or in a shipment the buyer asked for (order_id). Staff confirms the payment. See lib/vault.ts.
+  paidAt: ms("paid_at"), paidBy: text("paid_by"),
+  orderId: text("order_id").references(() => orders.id),
   createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
-}, table => [index("auction_awards_auction").on(table.auctionId), index("auction_awards_participant").on(table.participantId)]);
+}, table => [index("auction_awards_auction").on(table.auctionId), index("auction_awards_participant").on(table.participantId), index("auction_awards_order").on(table.orderId)]);
 // Append-only record of staff corrections: who, when, why, and the values before and after.
 export const auditLog = pgTable("audit_log", {
   id: text("id").primaryKey(),

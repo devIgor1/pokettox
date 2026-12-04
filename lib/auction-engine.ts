@@ -314,8 +314,8 @@ export async function auctionDetail(id: string) {
 // ---------- staff corrections (always audited) ----------
 type Admin = { id: string; email: string };
 type Snapshot = { buyer: string | null; participant_id: string | null; amount_cents: number | null; status: string };
-async function snapshot(cardId: string): Promise<Snapshot & { auction_id: string; auction_status: string; award_id: string | null } | null> {
-  return db().prepare(`SELECT c.status, c.auction_id, a.status AS auction_status, w.id AS award_id, w.participant_id, w.amount_cents,
+async function snapshot(cardId: string): Promise<Snapshot & { auction_id: string; auction_status: string; award_id: string | null; order_id: string | null } | null> {
+  return db().prepare(`SELECT c.status, c.auction_id, a.status AS auction_status, w.id AS award_id, w.participant_id, w.amount_cents, w.order_id,
       COALESCE(pa.name, '+' || COALESCE(pa.phone, w.voter_phone), w.voter_jid) AS buyer
     FROM auction_cards c JOIN auctions a ON a.id=c.auction_id LEFT JOIN auction_awards w ON w.card_id=c.id LEFT JOIN participants pa ON pa.id=w.participant_id
     WHERE c.id=?`).bind(cardId).first();
@@ -329,6 +329,8 @@ async function correctable(auctionId: string, cardId: string) {
   const before = await snapshot(cardId);
   if (!before || before.auction_id !== auctionId) throw new AuctionError("Carta não encontrada.", 404);
   if (before.auction_status !== "finished") throw new AuctionError("Os arremates só podem ser corrigidos depois que o leilão termina.", 409);
+  // Once the buyer asked for the shipment the card belongs to that order; a correction would detach it silently.
+  if (before.order_id) throw new AuctionError("Esta carta já está em um pedido de envio do comprador e não pode mais ser corrigida aqui.", 409);
   return before;
 }
 
@@ -347,7 +349,9 @@ export async function setAward(admin: Admin, auctionId: string, input: { cardId:
   await db().batch([
     before.award_id
       ? (buyer
-        ? db().prepare("UPDATE auction_awards SET participant_id=?, voter_jid=NULL, voter_phone=?, amount_cents=?, source='staff', updated_at=? WHERE id=?").bind(buyer.id, buyer.phone, input.amountCents, now, before.award_id)
+        // A different buyer has not paid: the payment confirmed for the previous one does not carry over.
+        ? db().prepare(`UPDATE auction_awards SET paid_at=CASE WHEN participant_id IS NOT DISTINCT FROM ? THEN paid_at END, paid_by=CASE WHEN participant_id IS NOT DISTINCT FROM ? THEN paid_by END,
+            participant_id=?, voter_jid=NULL, voter_phone=?, amount_cents=?, source='staff', updated_at=? WHERE id=?`).bind(buyer.id, buyer.id, buyer.id, buyer.phone, input.amountCents, now, before.award_id)
         : db().prepare("UPDATE auction_awards SET amount_cents=?, source='staff', updated_at=? WHERE id=?").bind(input.amountCents, now, before.award_id))
       : db().prepare("INSERT INTO auction_awards (id,card_id,auction_id,participant_id,voter_phone,amount_cents,source,created_at,updated_at) VALUES (?,?,?,?,?,?,'staff',?,?)")
         .bind(randomUUID(), input.cardId, auctionId, buyer!.id, buyer!.phone, input.amountCents, now, now),

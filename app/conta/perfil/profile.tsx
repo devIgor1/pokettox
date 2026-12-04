@@ -1,32 +1,16 @@
 "use client";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { BadgeCheck, Check, Clock3, Gavel, KeyRound, LoaderCircle, LogOut, MapPin, MessageCircle, Pencil, Plus, Star, Trash2, UserRound, Vault } from "lucide-react";
-import type { WonCard } from "@/app/api/account/route";
-import { cardLabel, cardState, formatMoney } from "@/lib/auction";
+// Perfil: personal data (with the WhatsApp confirmation that links group votes to the account), shipping addresses and password.
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BadgeCheck, Check, Clock3, KeyRound, LoaderCircle, MapPin, MessageCircle, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { digits } from "@/lib/domain";
-import { spParts } from "@/lib/time";
 import type { Address } from "@/lib/participant";
 import type { Participant } from "@/lib/participant-session";
-import { PasswordField } from "./member-auth";
+import { AccountFrame, fetchAccount, formatPhone, send, useAccount } from "../account";
+import { PasswordField } from "../member-auth";
 
 // Form state is free text; the server validates (including the UF list).
 type AddressForm = Record<"label" | "recipient" | "cep" | "street" | "number" | "complement" | "district" | "city" | "state", string>;
 const blankAddress: AddressForm = { label: "", recipient: "", cep: "", street: "", number: "", complement: "", district: "", city: "", state: "" };
-/** 5511999990000 → (11) 99999-0000 */
-function formatPhone(value: string | null) {
-  if (!value) return "";
-  const v = value.startsWith("55") ? value.slice(2) : value;
-  return v.length === 11 ? `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7)}` : v.length === 10 ? `(${v.slice(0, 2)}) ${v.slice(2, 6)}-${v.slice(6)}` : value;
-}
-async function send(url: string, method: string, body?: unknown) {
-  const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const result = await response.json().catch(() => ({})) as { error?: string; participant?: Participant };
-  if (response.status === 401) throw new Error("Sua sessão terminou. Atualize a página e entre novamente.");
-  if (!response.ok) throw new Error(result.error || "Não foi possível salvar agora. Tente novamente.");
-  return result;
-}
 
 type PhoneCode = { code: string; botPhone: string; botOnline: boolean; link: string; minutes: number };
 /** The participant sends the code to the bot from the number being confirmed. */
@@ -195,70 +179,19 @@ function PasswordChange() {
   </section>;
 }
 
-type Account = { participant: Participant; addresses: Address[]; awards: WonCard[] };
-
-/** Cards won in finished auctions, newest first, with the total of each auction. */
-function Awards({ awards }: { awards: WonCard[] }) {
-  const auctions = [...new Set(awards.map(a => a.auction_name + "|" + (a.ends_at ?? "")))];
-  return <section className="member-card" style={{ gridColumn: "1 / -1" }} aria-labelledby="awards-title">
-    <div className="section-title"><span className="section-icon"><Gavel size={21}/></span><div><h2 id="awards-title">Meus arremates</h2><p>Cartas que você arrematou nos leilões do grupo, depois do encerramento.</p></div></div>
-    {awards.length === 0 ? <p className="member-empty">Você ainda não arrematou nenhuma carta. Os arremates aparecem aqui quando o leilão termina, se o seu WhatsApp estiver confirmado nesta conta.</p> : auctions.map(key => {
-      const mine = awards.filter(a => a.auction_name + "|" + (a.ends_at ?? "") === key), total = mine.reduce((sum, a) => sum + a.amount_cents, 0);
-      return <div key={key} style={{ marginTop: 18 }}>
-        <h3 style={{ fontSize: 16, marginBottom: 10 }}>{mine[0].auction_name}{mine[0].ends_at ? <small style={{ fontWeight: 400, color: "#6d7d95" }}> · {spParts(mine[0].ends_at).date.split("-").reverse().join("/")}</small> : null}</h3>
-        <ul className="member-address-list">
-          {mine.map(a => <li key={a.id}><div><strong>{cardLabel(a)}</strong><span>{cardState(a)}</span></div><strong style={{ whiteSpace: "nowrap" }}>{formatMoney(a.amount_cents)}</strong></li>)}
-        </ul>
-        <p className="member-small" style={{ marginTop: 10, textAlign: "right" }}>{mine.length} {mine.length === 1 ? "carta" : "cartas"} · total <b>{formatMoney(total)}</b></p>
-      </div>;
-    })}
-  </section>;
-}
-async function fetchAccount(): Promise<Account | null> {
-  const response = await fetch("/api/account", { cache: "no-store" });
-  if (response.status === 401) return null;
-  if (!response.ok) throw new Error();
-  return await response.json() as Account;
-}
-
-export default function Dashboard() {
-  const router = useRouter();
-  const [participant, setParticipant] = useState<Participant | null>(null);
-  const [addresses, setAddresses] = useState<Address[]>([]), [awards, setAwards] = useState<WonCard[]>([]), [error, setError] = useState(""), [leaving, setLeaving] = useState(false);
-  const apply = useCallback((account: Account | null) => {
-    if (!account) { router.replace("/conta/entrar"); return; }
-    setParticipant(account.participant); setAddresses(account.addresses); setAwards(account.awards ?? []); setError("");
-  }, [router]);
-  const failed = useCallback(() => setError("Não foi possível carregar sua conta. Atualize a página."), []);
-  useEffect(() => {
-    let live = true;
-    fetchAccount().then(account => { if (live) apply(account); }, () => { if (live) failed(); });
-    return () => { live = false; };
-  }, [apply, failed]);
-  const reload = useCallback(async () => { try { apply(await fetchAccount()); } catch { failed(); } }, [apply, failed]);
-  async function logout() {
-    setLeaving(true);
-    try { await send("/api/account/logout", "POST", {}); router.replace("/conta/entrar"); } catch { setLeaving(false); }
-  }
-  return <><div className="color-ribbon"/><main className="member-shell">
-    <div className="member-top">
-      <Link className="auth-brand" href="/"><span className="brand-icon"><Vault size={25}/></span><span>Poké<span className="brand-blue">Cofre</span></span></Link>
-      <button className="back-button" onClick={logout} disabled={leaving}><LogOut size={16}/>{leaving ? "Saindo…" : "Sair"}</button>
-    </div>
-    {error && <p className="error-box" role="alert">{error}</p>}
-    {!participant ? !error && <p className="member-loading"><LoaderCircle className="spin" size={18}/> Carregando sua conta…</p> : <>
-      <div className="eyebrow"><span/> MINHA CONTA</div>
-      <h1>Olá, <span>{(participant.name || "colecionador").split(" ")[0]}</span>.</h1>
-      <div className="member-grid">
-        <section className="member-card member-vault" aria-labelledby="vault-title">
-          <div className="section-title"><span className="section-icon"><Vault size={21}/></span><div><h2 id="vault-title">Meu cofre</h2><p>Cartas arrematadas e pagas ficam guardadas aqui até você pedir o envio.</p></div></div>
-          <p className="member-empty">Seu cofre ainda está vazio. As cartas que você arrematar nos leilões do grupo aparecerão aqui.</p>
-        </section>
-        <Awards awards={awards}/>
-        <Profile participant={participant} onSaved={setParticipant}/>
-        <Addresses addresses={addresses} reload={reload}/>
+export default function ProfilePage() {
+  const { account, error, reload, setParticipant } = useAccount();
+  return <AccountFrame current="perfil" name={account?.participant.name} error={error} loading={!account}>
+    {account && <>
+      <div className="ac-title-row"><div>
+        <h1 className="ac-title">Seu perfil</h1>
+        <p className="ac-subtitle">Seus dados, o WhatsApp que liga os lances do grupo a esta conta e os endereços de entrega.</p>
+      </div></div>
+      <div className="ac-profile-grid">
+        <Profile participant={account.participant} onSaved={setParticipant}/>
+        <Addresses addresses={account.addresses} reload={reload}/>
         <PasswordChange/>
       </div>
     </>}
-  </main></>;
+  </AccountFrame>;
 }

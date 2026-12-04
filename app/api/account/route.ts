@@ -1,21 +1,39 @@
-import { db, failure, json } from "@/lib/server";
-import { requireParticipant } from "@/lib/participant-session";
+import { db, failure, json, setting, shippingConfig } from "@/lib/server";
+import { requireParticipant, type Participant } from "@/lib/participant-session";
 import type { Address } from "@/lib/participant";
+import { paymentConfig } from "@/lib/payments";
+import { siteData, type SiteEvent } from "@/lib/site";
+import { sampleAccount } from "@/lib/sample";
+import { participantCards, participantShipments, type VaultCard, type VaultShipment } from "@/lib/vault";
 
-/** A card the participant won, as shown in their account. */
-export type WonCard = { id: string; auction_name: string; ends_at: number | null; name: string; number: string | null; kind: string; condition: string | null; grader: string | null; grade: string | null; amount_cents: number };
+/** Everything the participant's pages show: profile, addresses, cards won (with payment and vault state), shipments and the next events. */
+export type Account = {
+  participant: Participant; addresses: Address[]; cards: VaultCard[]; shipments: VaultShipment[]; events: SiteEvent[];
+  /** How the cards are paid for, and whether freight can be quoted and paid online. */
+  config: { shippingReady: boolean; paymentReady: boolean; paymentInstructions: string };
+  /** True while cards and shipments are examples: the store has no auction result yet (or ?sample=1 asked for them). */
+  sample: boolean;
+};
 
 export async function GET(req: Request) {
   try {
-    const participant = await requireParticipant(req);
-    const [{ results: addresses }, { results: awards }] = await Promise.all([
+    const participant = await requireParticipant(req), now = Date.now();
+    const forceSample = new URL(req.url).searchParams.get("sample") === "1";
+    const [{ results: addresses }, cards, shipments, site, results] = await Promise.all([
       db().prepare(`SELECT id,label,recipient,cep,street,number,complement,district,city,state,is_default
         FROM addresses WHERE participant_id=? ORDER BY is_default DESC, created_at ASC`).bind(participant.id).all<Address>(),
-      // Only finished auctions: nothing is shown as won while bids are still open.
-      db().prepare(`SELECT w.id,a.name AS auction_name,a.ends_at,c.name,c.number,c.kind,c.condition,c.grader,c.grade,w.amount_cents
-        FROM auction_awards w JOIN auction_cards c ON c.id=w.card_id JOIN auctions a ON a.id=w.auction_id
-        WHERE w.participant_id=? AND a.status='finished' ORDER BY a.ends_at DESC, c.position LIMIT 200`).bind(participant.id).all<WonCard>(),
+      participantCards(participant.id), participantShipments(participant.id, true), siteData(false, now),
+      db().prepare("SELECT 1 AS x FROM auction_awards LIMIT 1").first(),
     ]);
-    return json({ participant, addresses, awards });
+    // Examples never mix with the participant's own cards, and stop for everyone once the store has its first result.
+    const sample = !cards.length && (forceSample || !results);
+    const account: Account = {
+      participant, addresses, ...(sample ? sampleAccount(now) : { cards, shipments }),
+      events: site.events.filter(event => event.status !== "finished").slice(0, 3),
+      config: { shippingReady: shippingConfig().ready, paymentReady: paymentConfig().ready,
+        paymentInstructions: setting("PAYMENT_INSTRUCTIONS") || "A equipe envia a chave PIX e confirma o pagamento pelo WhatsApp." },
+      sample,
+    };
+    return json(account);
   } catch (error) { return failure(error); }
 }

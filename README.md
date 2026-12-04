@@ -1,6 +1,6 @@
-# PokéCofre — Envio e Cofre de Cartas
+# Pokéttox — leilões de cartas Pokémon pelo WhatsApp
 
-Interface responsiva para colecionadores de Pokémon TCG, com registro persistente no cofre, integração SuperFrete, confirmação manual pela equipe e controle CSV de pedidos pagos.
+Site da loja Pokéttox. Os leilões e as vendas acontecem no grupo do WhatsApp; o site apresenta a loja e o calendário de eventos e dá a cada cliente uma conta com as cartas arrematadas, as pendências de pagamento, o cofre e o pedido de envio (frete SuperFrete, pagamento InfinitePay). A equipe usa o painel em `/equipe` para criar leilões, enviar mensagens pelo robô e acompanhar clientes e resultados.
 
 Veja [OPERACAO.md](./OPERACAO.md) para configuração, fluxo de operação, limitações e testes.
 

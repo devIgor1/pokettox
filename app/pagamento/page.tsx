@@ -29,7 +29,7 @@ export default function PaymentReturn() {
     event.current = { order_nsu, invoice_slug, transaction_nsu }; void verify();
   }, []);
   const paid = result?.status === "pago_pronto_envio";
-  return <><div className="color-ribbon"/><main className="auth-shell payment-return"><Link href="/" className="brand auth-brand"><span className="brand-icon"><Vault size={25}/></span><span>poké<span className="brand-blue">cofre</span></span></Link><section className="auth-card">
+  return <><div className="color-ribbon"/><main className="auth-shell payment-return"><Link href="/" className="brand auth-brand"><span className="brand-icon"><Vault size={25}/></span><span>Poké<span className="brand-blue">ttox</span></span></Link><section className="auth-card">
     <span className="auth-symbol">{busy ? <LoaderCircle className="spin" size={27}/> : paid ? <CheckCircle2 size={27}/> : <RefreshCw size={27}/>}</span>
     <h1>{busy ? "Conferindo seu pagamento…" : paid ? "Pagamento confirmado!" : "Confira seu pagamento"}</h1>
     <p>{paid ? "Tudo certo! A equipe recebeu a confirmação e vai preparar suas cartas para envio." : "A confirmação depende da aprovação na InfinitePay."}</p>

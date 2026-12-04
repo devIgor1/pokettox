@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { animate, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Eye, EyeOff, FlaskConical } from "lucide-react";
 import { GlowingEffect } from "@/components/aceternity/glowing-effect";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,7 +23,7 @@ export function Reveal({ delay = 0, className, children }: { delay?: number; cla
 
 /** Centered column every panel page lives in. */
 export function Page({ className, children }: { className?: string; children: ReactNode }) {
-  return <main className={cn("mx-auto grid w-full max-w-[1240px] content-start gap-6 px-4 py-7 sm:px-6 lg:px-8 lg:py-9", className)}>{children}</main>;
+  return <main className={cn("mx-auto grid w-full max-w-[1240px] grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 py-7 sm:px-6 lg:px-8 lg:py-9", className)}>{children}</main>;
 }
 
 /** Page title block. `back` adds the link to the parent list; children are the page actions. */
@@ -245,6 +245,19 @@ export function Notice({ tone = "neutral", icon: Icon, className, children, role
   return <div role={role} className={cn("flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm leading-relaxed", NOTICE[tone], className)}>
     {Icon && <Icon className="mt-0.5 size-4 shrink-0"/>}<div className="min-w-0">{children}</div>
   </div>;
+}
+
+/** Says that the numbers on screen are made up, and when they go away by themselves. */
+export function SampleNotice({ children, className }: { children: ReactNode; className?: string }) {
+  return <Notice tone="warn" icon={FlaskConical} role="status" className={className}><b>Dados de exemplo.</b> {children}</Notice>;
+}
+/**
+ * Header button that swaps the real data for the examples and back, to judge a layout the real data does not fill yet.
+ * Pass `hidden` when the examples are already showing because there is nothing real to go back to.
+ */
+export function SampleSwitch({ on, onChange, hidden }: { on: boolean; onChange: (on: boolean) => void; hidden?: boolean }) {
+  if (hidden) return null;
+  return <Button variant="outline" onClick={() => onChange(!on)} aria-pressed={on}>{on ? <EyeOff/> : <Eye/>} {on ? "Voltar aos dados reais" : "Ver com dados de exemplo"}</Button>;
 }
 
 /** Small label over a value, for the fact grids inside cards. */

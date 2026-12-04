@@ -1,84 +1,154 @@
-"use client";
-/* eslint-disable react-hooks/refs -- The field renderer only returns JSX; its event callbacks read request refs after interaction. */
+// Home page of the store: what Pokéttox is, why join, the events calendar and the usual questions.
 import Link from "next/link";
-import PaymentPanel from "./payment-panel";
-import Image from "next/image";
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, Check, CheckCircle2, ChevronRight, CircleHelp, CreditCard, Heart, LockKeyhole, MapPin, Package, ShieldCheck, Sparkles, Truck, UserRound, Vault, Zap, LoaderCircle } from "lucide-react";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { validCpf, digits, money, type Customer, type Quote } from "@/lib/domain";
+import { CalendarDays, Check, FlaskConical, Layers, MessageCircle, MonitorSmartphone, Plus, UserRound, Vault } from "lucide-react";
+import { getParticipant } from "@/lib/participant-auth";
+import { siteData } from "@/lib/site";
+import Calendar from "./home/calendar";
+import { SiteFooter, SiteHeader } from "./site-chrome";
 
-const empty: Customer = { name: "", cpf: "", phone: "", cep: "", street: "", number: "", complement: "", district: "", city: "", state: "" };
-export default function Home() {
-  const [customer, setCustomer] = useState<Customer>(empty);
-  const [step, setStep] = useState(1), [mode, setMode] = useState("vault");
-  const [quotes, setQuotes] = useState<Quote[]>([]), [chosen, setChosen] = useState("");
-  const [declared, setDeclared] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [cepStatus, setCepStatus] = useState("");
-  const [order, setOrder] = useState<{id:string;status:string} | null>(null);
-  const [dialog, setDialog] = useState<"help" | "how" | "privacy" | null>(null);
-  const [config, setConfig] = useState({ shippingReady: false, paymentReady: false, paymentInstructions: "A equipe entrará em contato pelo telefone informado para orientar o pagamento.", loaded: false });
-  const idempotency = useRef(""); const cepRequest = useRef(0); const heading = useRef<HTMLHeadingElement>(null);
-  const selected = quotes.find(q => q.id === chosen);
-  useEffect(() => { fetch("/api/config").then(r => r.json() as Promise<{shippingReady:boolean;paymentReady:boolean;paymentInstructions:string}>).then(c => setConfig({ ...c, loaded: true })).catch(() => setConfig(c => ({ ...c, loaded: true }))); }, []);
-  useEffect(() => { if(step > 1) heading.current?.focus(); }, [step]);
-  useEffect(() => {
-    const ctx = (document as Document & { modelContext?: { registerTool: (tool: object, options: object) => void | Promise<void> } }).modelContext;
-    if (!ctx?.registerTool) return;
-    const lifecycle = new AbortController();
-    Promise.resolve(ctx.registerTool({ name: "read_request_progress", title: "Consultar etapa da solicitação", description: "Lê a etapa e modalidade, sem expor dados pessoais ou concluir pedidos.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true }, execute: (input: unknown) => { if(!input || typeof input !== "object" || Object.keys(input).length) throw new Error("Envie um objeto vazio."); return { step, modality: step > 1 ? mode : null, confirmed: Boolean(order) }; } }, { signal: lifecycle.signal })).catch(() => {});
-    return () => lifecycle.abort();
-  }, [step, mode, order]);
-  function update(key: keyof Customer, value: string) { setCustomer(c => ({ ...c, [key]: value })); setError(""); if(key === "cep") { cepRequest.current++; setQuotes([]); setChosen(""); setCepStatus(""); } }
-  async function lookupCep() {
-    const cep = digits(customer.cep); if(cep.length !== 8) return;
-    const request = ++cepRequest.current; setCepStatus("Buscando endereço…");
-    try { const res = await fetch(`/api/cep?cep=${cep}`); const data = await res.json() as {logradouro:string;bairro:string;localidade:string;uf:string}; if(request !== cepRequest.current) return; if(!res.ok) throw new Error(); setCustomer(c => ({ ...c, street: data.logradouro || c.street, district: data.bairro || c.district, city: data.localidade || c.city, state: data.uf || c.state })); setCepStatus("Endereço encontrado. Confira os dados abaixo."); }
-    catch { if(request === cepRequest.current) setCepStatus("Não foi possível buscar. Preencha o endereço manualmente."); }
-  }
-  function next(e: FormEvent<HTMLFormElement>) { e.preventDefault(); if(!validCpf(customer.cpf)) { setError("Confira seu CPF: os dígitos informados não são válidos."); document.getElementById("cpf")?.focus(); return; } if(![10,11].includes(digits(customer.phone).length)) { setError("Informe um telefone com DDD."); return; } if(digits(customer.cep).length !== 8) { setError("Informe um CEP com 8 dígitos."); return; } setError(""); setStep(2); }
-  async function calculate() {
-    if(!(Number(declared.replace(",", ".")) > 0)) { setError("Informe o valor das cartas para calcular o seguro."); return; }
-    setBusy(true); setError(""); setQuotes([]); setChosen("");
-    try { const res = await fetch("/api/quotes", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({cep:digits(customer.cep), declaredValue:Number(declared.replace(",", "."))}) }); const data = await res.json() as {error?:string;quotes:Quote[]}; if(!res.ok) throw new Error(data.error || "Não foi possível consultar o frete."); setQuotes(data.quotes); }
-    catch(err) { setError(err instanceof Error ? err.message : "Tente novamente em instantes."); } finally { setBusy(false); }
-  }
-  async function confirm() {
-    if(busy) return; setBusy(true); setError(""); if(!idempotency.current) idempotency.current = crypto.randomUUID();
-    try { const res = await fetch("/api/orders", { method:"POST", headers:{"Content-Type":"application/json", "Idempotency-Key":idempotency.current}, body:JSON.stringify({customer, mode, quoteId:mode === "shipping" ? chosen : undefined}) }); const data = await res.json() as {error?:string;id:string;status:string}; if(!res.ok) throw new Error(data.error || "Não foi possível registrar. Tente novamente."); setOrder(data); setStep(4); }
-    catch(err) { setError(err instanceof Error ? err.message : "Tente novamente."); } finally { setBusy(false); }
-  }
-  function reset() { setCustomer(empty); setStep(1); setMode("vault"); setOrder(null); setQuotes([]); setChosen(""); setDeclared(""); setError(""); setCepStatus(""); idempotency.current = ""; }
-  const field = (key:keyof Customer, label:string, placeholder:string, extra:InputHTMLAttributes<HTMLInputElement> = {}) => <label className={`field field-${key}`} htmlFor={key}><span>{label}{key === "complement" && <small>Opcional</small>}</span><input id={key} name={key} value={customer[key]} required={key !== "complement"} maxLength={120} onChange={e => update(key,e.target.value)} placeholder={placeholder} {...extra}/></label>;
+export const dynamic = "force-dynamic";
+
+const STEPS = [
+  ["Crie sua conta e confirme o WhatsApp", "O número confirmado liga os seus votos no grupo ao seu perfil aqui no site."],
+  ["Dê o lance na enquete", "Cada carta sai no grupo com fotos e uma enquete de cinco valores. O último valor é o arremate."],
+  ["Pague e deixe no cofre", "No encerramento, o site mostra o que você arrematou e o que falta pagar. Carta paga fica guardada no seu cofre."],
+  ["Peça o envio quando quiser", "Junte cartas de vários leilões e pague um frete só, por PAC ou SEDEX, com seguro."],
+];
+const CARD_BENEFITS = [
+  ["Frente e verso antes do lance", "Toda carta é publicada com foto dos dois lados. Algumas também levam vídeo."],
+  ["Valor de referência à vista", "O título da enquete traz o preço da Liga nas cartas avulsas e do eBay nas graduadas."],
+  ["Avulsas e graduadas", "Cartas em vários idiomas, com a condição informada, e graduadas PSA, BGS e CGC com a nota."],
+  ["Uma regra só, igual para todos", "Leva a carta quem votou primeiro no maior valor. O horário de encerramento é avisado antes."],
+];
+const SITE_BENEFITS = [
+  ["Cofre", "A loja guarda as cartas que você já pagou. Você escolhe quando recebê-las."],
+  ["Arremates e pendências em um lugar", "Nada de rolar o histórico do grupo: cada carta arrematada aparece com o valor e a situação do pagamento."],
+  ["Frete calculado na hora", "Escolha as cartas do cofre e veja PAC e SEDEX com seguro pelo valor que você pagou nelas."],
+  ["Cada voto fica registrado", "Os lances são gravados com o horário do WhatsApp, então qualquer resultado pode ser conferido."],
+];
+const FAQ: [string, string[]][] = [
+  ["Como eu participo de um leilão?", ["Entre no grupo da Pokéttox no WhatsApp. Na data marcada, o robô da loja publica as cartas, uma por uma, cada uma com sua enquete. Para dar um lance, vote no valor que você aceita pagar."]],
+  ["Preciso ter conta no site para dar lance?", ["Não. O voto no grupo já vale. A conta serve para você acompanhar o que arrematou, ver o que falta pagar, guardar cartas no cofre e pedir o envio.",
+    "Se você votou antes de criar a conta, nada se perde: ao confirmar o seu WhatsApp, o histórico daquele número passa a aparecer no seu perfil."]],
+  ["Como sei se arrematei uma carta?", ["Ganha quem votou primeiro no maior valor que recebeu voto. No horário de encerramento o resultado sai no grupo e a carta aparece na sua conta, em Cofre, como pagamento pendente."]],
+  ["Posso mudar o meu voto?", ["Vale o voto que estiver marcado no momento do encerramento. Votos feitos depois do horário não contam, mesmo que o WhatsApp ainda aceite o toque."]],
+  ["Como pago o que arrematei?", ["Depois do encerramento, a equipe envia a cobrança pelo WhatsApp. Quando o pagamento é confirmado, a carta sai das pendências e entra no seu cofre.",
+    "Quem fica com pagamento vencido não tem os lances considerados até regularizar."]],
+  ["O que é o cofre?", ["É onde ficam as cartas que você já pagou e ainda não pediu para receber. Elas permanecem guardadas na loja, e você pode juntar as de vários leilões antes de pedir um envio."]],
+  ["Como funciona o envio?", ["No cofre, marque as cartas e escolha o endereço. O site calcula PAC e SEDEX com seguro pelo valor pago nas cartas, mais R$ 4,00 de preparação. O frete é pago por PIX ou cartão, e o código de rastreio aparece na sua conta quando a etiqueta é emitida."]],
+];
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ exemplo?: string }> }) {
+  const forceSample = (await searchParams).exemplo === "1";
+  // The page still opens if the database is unreachable: without events (siteData answers empty), and as a visitor.
+  const [participant, site] = await Promise.all([getParticipant().catch(() => null), siteData(forceSample)]);
+  const { numbers } = site, signedIn = Boolean(participant);
+  const facts = [[numbers.members, "pessoas no grupo"], [numbers.auctions, numbers.auctions === 1 ? "leilão realizado" : "leilões realizados"], [numbers.cards, numbers.cards === 1 ? "carta arrematada" : "cartas arrematadas"]]
+    .filter(([n]) => Number(n) > 0) as [number, string][];
+  const bids = [["R$ 400", 3], ["R$ 420", 2], ["R$ 440", 4], ["R$ 460", 1], ["R$ 480 (arremate)", 1]] as const;
+  const account = signedIn ? <Link className="st-btn st-btn-primary" href="/conta/cofre"><Vault size={18}/> Abrir meu cofre</Link>
+    : <Link className="st-btn st-btn-primary" href="/conta/cadastro">Criar minha conta</Link>;
   return <>
-    <div className="color-ribbon"/><header className="site-header"><div className="header-inner"><Link className="brand" href="/" aria-label="PokéCofre, início"><span className="brand-icon"><Vault size={25}/></span><span>poké<span className="brand-blue">cofre</span><small>SUA COLEÇÃO EM BOAS MÃOS</small></span></Link><nav aria-label="Menu principal"><a className="nav-active" href="#solicitacao">Envio & Cofre</a><button onClick={() => setDialog("how")}>Como funciona</button><Link href="/conta">Minha conta</Link></nav><button className="help-button" aria-label="Precisa de ajuda?" onClick={() => setDialog("help")}><CircleHelp size={17}/><span>Precisa de ajuda?</span></button></div></header>
-    <main className="page-shell"><div className="page-intro"><div><div className="eyebrow"><span/> ESPAÇO DO COLECIONADOR</div><h1>O próximo destino das <span>suas cartas.</span></h1><p>Guarde suas conquistas ou prepare sua próxima entrega. Você escolhe.</p></div><span className="collector-badge"><Sparkles size={16}/> De colecionador para colecionador</span></div>
-      <div className="main-grid"><section className="form-card" id="solicitacao" aria-label="Solicitação de cofre ou envio"><ol className="stepper" aria-label="Etapas">{["Seus dados","Cofre ou envio","Confirmação"].map((label,i) => <li key={label} className={`${step === i+1 ? "current" : ""} ${step > i+1 ? "complete" : ""}`} aria-current={step === i+1 ? "step" : undefined}><span className="step-number">{step > i+1 ? <Check size={15}/> : i+1}</span><span>{label}</span>{i<2 && <span className="step-line"/>}</li>)}</ol><div className="form-body">
-      {step === 1 && <form onSubmit={next}><div className="section-title"><span className="section-icon"><UserRound size={21}/></span><div><h2 ref={heading} tabIndex={-1}>Vamos começar por você</h2><p>Preencha seus dados para cuidar das suas cartas.</p></div></div><div className="fields personal-fields">
-      {field("name","Nome completo","Como podemos te chamar?",{autoComplete:"name",minLength:3})}
-      {field("cpf","CPF","000.000.000-00",{inputMode:"numeric",maxLength:14,onChange:e => update("cpf",digits(e.target.value).slice(0,11).replace(/(\d{3})(\d)/,"$1.$2").replace(/(\d{3})(\d)/,"$1.$2").replace(/(\d{3})(\d{1,2})$/,"$1-$2"))})}
-      {field("phone","Telefone com DDD","(00) 00000-0000",{type:"tel",autoComplete:"tel",maxLength:16,onChange:e => { const d=digits(e.target.value).slice(0,11); update("phone",d.replace(/^(\d{2})(\d)/,"($1) $2").replace(d.length>10 ? /(\d{5})(\d{4})$/ : /(\d{4})(\d{4})$/,"$1-$2")); }})}</div>
-      <div className="address-heading"><MapPin size={17}/><h3>Seu endereço</h3><span>Para quando suas cartas forem até você</span></div><div className="fields address-fields">
-      {field("cep","CEP","00000-000",{autoComplete:"postal-code",inputMode:"numeric",maxLength:9,onBlur:lookupCep,onChange:e => update("cep",digits(e.target.value).slice(0,8).replace(/(\d{5})(\d)/,"$1-$2"))})}<div className="cep-hint"><MapPin size={15}/><span>Seu endereço será preenchido<br/>a partir do CEP.</span></div>
-      {field("street","Endereço","Rua, avenida, travessa…",{autoComplete:"address-line1"})}{field("number","Número","Nº ou S/N",{maxLength:15})}{field("complement","Complemento","Apartamento, bloco, referência…",{autoComplete:"address-line2"})}{field("district","Bairro","Seu bairro")}{field("city","Cidade","Sua cidade",{autoComplete:"address-level2"})}{field("state","UF","UF",{maxLength:2,minLength:2,autoComplete:"address-level1",onChange:e => update("state",e.target.value.toUpperCase().replace(/[^A-Z]/g,""))})}</div>
-      {cepStatus && <p className="input-note" aria-live="polite">{cepStatus}</p>}{error && <p className="error-box" role="alert">{error}</p>}<div className="form-actions"><span className="privacy-note"><LockKeyhole size={15}/> Seus dados ficam protegidos.</span><button className="primary-button" type="submit">Continuar <ArrowRight size={18}/></button></div></form>}
-      {step === 2 && <><div className="section-title"><span className="section-icon"><Package size={21}/></span><div><h2 ref={heading} tabIndex={-1}>Qual será o próximo destino?</h2><p>Escolha o que deseja fazer com suas cartas.</p></div></div><RadioGroup className="mode-options" value={mode} onValueChange={v => {setMode(v);setError("");}} aria-label="Destino das cartas">
-      <label className={`mode-card ${mode === "vault" ? "selected" : ""}`}><div className="mode-top"><span className="choice-icon yellow"><Vault size={26}/></span><RadioGroupItem value="vault" aria-label="Colocar no cofre"/></div><h3>Colocar no cofre</h3><p>Guarde suas cartas por aqui e solicite o envio quando quiser.</p><span className="choice-tag">Sem frete agora</span></label>
-      <label className={`mode-card ${mode === "shipping" ? "selected" : ""}`}><div className="mode-top"><span className="choice-icon blue"><Truck size={26}/></span><RadioGroupItem value="shipping" aria-label="Solicitar envio"/></div><h3>Solicitar envio</h3><p>Receba sua coleção em casa com o frete que combina com você.</p><span className="choice-tag blue-tag">PAC ou SEDEX</span></label></RadioGroup>
-      {mode === "vault" ? <div className="info-box"><ShieldCheck size={21}/><p><strong>Sua coleção pode esperar por novas conquistas.</strong>Vamos registrar suas cartas no cofre. Não há cálculo de frete nesta opção.</p></div> : <div className="shipping-section"><div className="shipping-address"><MapPin size={18}/><div><strong>Entrega em {customer.city} – {customer.state}</strong><span>{customer.street}, {customer.number} · CEP {customer.cep}</span></div><button onClick={() => {setStep(1);setQuotes([]);setChosen("");}} className="text-button">Editar</button></div><label className="field"><span>Valor total das cartas <small>Para o seguro</small></span><div className="quote-input"><input inputMode="decimal" value={declared} onChange={e => {setDeclared(e.target.value);setQuotes([]);setChosen("");}} placeholder="Ex.: 150,00" aria-label="Valor total das cartas para o seguro"/><button className="secondary-button" disabled={busy} onClick={calculate}>{busy ? <LoaderCircle className="spin" size={18}/> : <Truck size={17}/>} Calcular frete</button></div></label>{config.loaded && !config.shippingReady && <p className="notice-box">A cotação está aguardando a configuração da loja. Você pode guardar suas cartas no cofre enquanto isso.</p>}
-      {quotes.length > 0 && <><RadioGroup className="freight-options" value={chosen} onValueChange={setChosen} aria-label="Modalidade de frete">{quotes.map(q => <label key={q.id} className={`freight-card ${chosen === q.id ? "selected" : ""}`}><RadioGroupItem value={q.id} aria-label={q.service}/><div><strong>{q.service === "SEDEX" ? <Zap size={17}/> : <Package size={17}/>} {q.service}</strong><span>{q.days ? `Até ${q.days} dias úteis após a postagem` : "Prazo informado pela transportadora"}</span></div><b>{money(q.totalCents)}</b></label>)}</RadioGroup><p className="input-note">Valores com seguro. Cotação válida por 15 minutos.</p></>}</div>}{error && <p className="error-box" role="alert">{error}</p>}<div className="form-actions"><button className="back-button" onClick={() => setStep(1)}><ArrowLeft size={17}/> Voltar</button><button className="primary-button" disabled={mode === "shipping" && !selected} onClick={() => {setError("");setStep(3);}}>Revisar solicitação <ArrowRight size={18}/></button></div></>}
-      {step === 3 && <><div className="section-title"><span className="section-icon"><BadgeCheck size={22}/></span><div><h2 ref={heading} tabIndex={-1}>Tudo certo por aqui?</h2><p>Confira sua solicitação antes de confirmar.</p></div></div><div className="review-card"><div className="review-mode">{mode === "vault" ? <Vault size={27}/> : <Truck size={27}/>}<div><small>SUA ESCOLHA</small><h3>{mode === "vault" ? "Colocar no cofre" : `Envio por ${selected?.service}`}</h3></div><button className="text-button" onClick={() => setStep(2)}>Alterar</button></div><dl><div><dt>Colecionador</dt><dd>{customer.name}</dd></div><div><dt>Telefone</dt><dd>{customer.phone}</dd></div>{mode === "shipping" && <div><dt>Entrega</dt><dd>{customer.street}, {customer.number}{customer.complement ? `, ${customer.complement}` : ""}<br/>{customer.district} · {customer.city}/{customer.state}<br/>{customer.cep}</dd></div>}</dl></div>
-      {selected && mode === "shipping" && <div className="cost-breakdown"><div><span>Frete {selected.service}</span><span>{money(selected.baseCents)}</span></div><div><span>Seguro das cartas</span><span>{money(selected.insuranceCents)}</span></div><div><span>Preparação do envio</span><span>{money(400)}</span></div><div className="total"><strong>Total do envio</strong><strong>{money(selected.totalCents)}</strong></div></div>}
-      <div className="info-box">{mode === "vault" ? <ShieldCheck size={22}/> : <CreditCard size={22}/>}<p><strong>{mode === "vault" ? "Prontas para ficar no cofre." : (config.paymentReady ? "Pague com PIX ou cartão pela InfinitePay." : "O pagamento é confirmado pela nossa equipe.")}</strong>{mode === "vault" ? "Ao confirmar, registraremos que suas cartas foram colocadas no cofre." : (config.paymentReady ? "Após registrar o pedido, você poderá abrir o pagamento. A aprovação será confirmada automaticamente." : `${config.paymentInstructions} O envio só será liberado após a confirmação.`)}</p></div>{error && <p className="error-box" role="alert">{error}</p>}<div className="form-actions"><button className="back-button" disabled={busy} onClick={() => setStep(2)}><ArrowLeft size={17}/> Voltar</button><button className="primary-button" onClick={confirm} disabled={busy}>{busy ? <LoaderCircle size={18} className="spin"/> : <Check size={18}/>} {busy ? "Registrando…" : mode === "vault" ? "Confirmar no cofre" : "Confirmar solicitação"}</button></div></>}
-      {step === 4 && order && <div className="success-panel"><span className="success-icon"><CheckCircle2 size={42}/></span><span className="eyebrow">SOLICITAÇÃO REGISTRADA</span><h2 ref={heading} tabIndex={-1}>{mode === "vault" ? "Suas cartas estão no cofre!" : "Mais perto da sua coleção!"}</h2><p>{mode === "vault" ? "O registro foi salvo. Quando quiser receber suas cartas, faça uma solicitação de envio." : (order.status === "pago_pronto_envio" ? "Pagamento confirmado. A equipe vai preparar suas cartas para envio." : config.paymentReady ? "Seu pedido foi registrado. Falta apenas concluir o pagamento para preparar o envio." : "Seu pedido foi registrado e aguarda a confirmação manual do pagamento pela equipe.")}</p><div className="protocol"><small>NÚMERO DA SOLICITAÇÃO</small><strong>{order.id}</strong><span className="choice-tag">{mode === "vault" ? "No cofre" : order.status === "pago_pronto_envio" ? "Pago / pronto para envio" : "Aguardando pagamento"}</span></div>{mode === "shipping" && order.status !== "pago_pronto_envio" && (config.paymentReady ? <PaymentPanel id={order.id} accessKey={idempotency.current} onPaid={() => setOrder(o => o ? { ...o, status: "pago_pronto_envio" } : o)}/> : <p>{config.paymentInstructions}</p>)}<button className="primary-button" onClick={reset}>Fazer nova solicitação <ArrowRight size={18}/></button></div>}
-      </div></section>
-      <aside className="side-column"><div className="collection-card"><span className="mini-label"><Sparkles size={14}/> CADA CARTA CONTA UMA HISTÓRIA</span><div className="mascot-area"><span className="decor-star star-one">✧</span><Image unoptimized src="/pikachu.png" width="300" height="300" alt="Pikachu, o companheiro da sua coleção"/><span className="decor-star star-two">✦</span><span className="art-chip"><ShieldCheck size={16}/> Cuidado em cada detalhe</span></div><h2>Grandes coleções.<br/><span>Pequenos cuidados.</span></h2><p>Da carta que faltava à sua favorita.<br/>Cada conquista merece um lugar especial.</p><div className="collection-bottom"><Heart size={15}/> Feito para quem ama colecionar</div></div><div className="how-card"><h3>Você escolhe. A gente cuida.</h3><div className="how-item"><span className="how-icon vault-icon"><Vault size={20}/></span><div><h4>Guarde no cofre</h4><p>Junte suas cartas e deixe o envio para o melhor momento.</p></div></div><div className="how-item"><span className="how-icon shipping-icon"><Truck size={20}/></span><div><h4>Receba em casa</h4><p>Escolha PAC ou SEDEX, com seguro e valores claros antes de confirmar.</p></div></div><button className="how-link" onClick={() => setDialog("how")}>Entenda como funciona <ChevronRight size={15}/></button></div><div className="side-note"><LockKeyhole size={15}/><span>Seus dados são usados apenas para<br/>identificar e organizar sua solicitação.</span></div></aside></div>
-      <div className="trust-row"><span><ShieldCheck size={18}/> Cuidado com a sua coleção</span><span><Truck size={18}/> Envios via PAC e SEDEX</span><span><Heart size={18}/> Paixão por Pokémon TCG</span></div></main>
-    <footer className="site-footer"><div><span>© {new Date().getFullYear()} PokéCofre</span><span className="footer-note">Sua próxima conquista começa aqui.</span><button onClick={() => setDialog("privacy")}>Privacidade</button><a href="/equipe">Área da equipe <ArrowRight size={13}/></a></div></footer>
-    <Dialog open={dialog !== null} onOpenChange={open => {if(!open)setDialog(null);}}><DialogContent className="information-dialog"><DialogHeader><DialogTitle>{dialog === "how" ? "Cada carta, no destino certo." : dialog === "help" ? "Vamos te ajudar" : "Cuidado com seus dados"}</DialogTitle><DialogDescription>{dialog === "how" ? "Um caminho simples para organizar a sua coleção." : dialog === "help" ? "Veja o que você precisa para concluir sua solicitação." : "Usamos somente os dados necessários para sua solicitação."}</DialogDescription></DialogHeader>{dialog === "how" ? <div className="dialog-steps"><p><UserRound/><span><b>1. Preencha seus dados</b>Informe seu nome, CPF, telefone e endereço.</span></p><p><Vault/><span><b>2. Escolha o destino</b>No cofre, registramos suas cartas sem gerar frete. Para envio, você escolhe PAC ou SEDEX.</span></p><p><BadgeCheck/><span><b>3. Confirme sua solicitação</b>{config.paymentReady ? "O cofre é registrado na hora. No envio, pague pela InfinitePay e aguarde a confirmação automática." : "O cofre é registrado na hora. No envio, a equipe confirma o pagamento antes de liberar o pedido."}</span></p></div> : dialog === "help" ? <div className="dialog-copy"><p><b>Seu CEP não preencheu o endereço?</b><br/>Você pode digitar o endereço completo manualmente.</p><p><b>Como é calculado o envio?</b><br/>Frete do SuperFrete + seguro das cartas + R$ 4,00 de preparação. O total aparece antes da confirmação.</p><p><b>Como confirmar o pagamento?</b><br/>{config.paymentReady ? "Na página da InfinitePay, escolha PIX ou cartão. O pedido será marcado como pago após a aprovação. Confirmar a solicitação ainda não significa pagar." : "A equipe orienta e verifica o pagamento. Confirmar uma solicitação ainda não significa que ela está paga."}</p></div> : <div className="dialog-copy"><p>Nome e CPF identificam o colecionador. O telefone permite contato sobre a solicitação, e o endereço é necessário para a entrega.</p><p>Esses dados são guardados no sistema da loja e acessados pela equipe responsável. O CEP e os dados do pacote são usados na cotação. Para emitir a etiqueta, o endereço, nome, CPF e dados da encomenda são enviados à SuperFrete. O número de referência e o valor do pedido são enviados à InfinitePay; os dados de pagamento são preenchidos diretamente nela.</p><p>O controle de pedidos pagos contém nome, telefone, modalidade e status do envio.</p></div>}</DialogContent></Dialog>
+    <SiteHeader sections nav={[{ href: "#como-funciona", label: "Como funciona" }, { href: "#vantagens", label: "Vantagens" }, { href: "#calendario", label: "Calendário" }, { href: "#duvidas", label: "Dúvidas" }]}>
+      {signedIn ? <>
+        <Link className="st-btn st-btn-quiet st-btn-small" href="/conta/perfil"><UserRound size={16}/> Perfil</Link>
+        <Link className="st-btn st-btn-primary st-btn-small" href="/conta/cofre"><Vault size={16}/> Cofre</Link>
+      </> : <>
+        <Link className="st-btn st-btn-quiet st-btn-small" href="/conta/entrar">Entrar</Link>
+        <Link className="st-btn st-btn-primary st-btn-small" href="/conta/cadastro">Criar conta</Link>
+      </>}
+    </SiteHeader>
+    <main>
+      <section className="st-wrap st-hero">
+        <div>
+          <h1 className="st-hero-title">Leilões de cartas Pokémon no WhatsApp. O que você arremata fica registrado aqui.</h1>
+          <p className="st-hero-lead">Na Pokéttox o lance é um voto na enquete do grupo. O site mostra o que você arrematou e o que falta pagar, guarda suas cartas no cofre e envia quando você pedir.</p>
+          <div className="st-hero-actions">
+            {account}
+            {site.groupUrl && <a className="st-btn st-btn-gold" href={site.groupUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={18}/> Entrar no grupo</a>}
+            <a className="st-btn st-btn-quiet" href="#calendario"><CalendarDays size={18}/> Ver o calendário</a>
+          </div>
+          {facts.length > 0 && <ul className="st-hero-facts">{facts.map(([n, label]) => <li key={label}><b>{n.toLocaleString("pt-BR")}</b>{label}</li>)}</ul>}
+        </div>
+        {/* Decorative: how a bid looks in the group and where the winning one ends up. */}
+        <div className="st-poll-stage" aria-hidden="true">
+          <span className="st-poll-day">Hoje</span>
+          <div className="st-poll">
+            <p className="st-poll-from">Pokéttox · Leilões</p>
+            <p className="st-poll-title">EN · Charizard ex 199/165 (NM) - Liga R$ 620</p>
+            <p className="st-poll-hint">Selecione uma opção</p>
+            <ul className="st-poll-options">{bids.map(([label, votes], i) => <li key={label} className={`st-poll-option${i === 4 ? " is-mine" : ""}`}>
+              <span className="st-poll-check">{i === 4 && <Check size={13} strokeWidth={3.5}/>}</span><span>{label}</span><span className="st-poll-count">{votes}</span>
+              <span className="st-poll-bar"><i style={{ "--fill": `${votes * 25}%`, "--i": i } as React.CSSProperties}/></span>
+            </li>)}</ul>
+            <p className="st-poll-time">20:04</p>
+          </div>
+          <div className="st-poll-link"/>
+          <div className="st-won">
+            <span className="st-won-icon"><Vault size={23}/></span>
+            <div><strong>Charizard ex 199/165</strong><span>Arrematada por você · no cofre</span></div>
+            <span className="st-won-value">R$ 480</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="st-wrap st-section" id="como-funciona" aria-labelledby="como-titulo">
+        <h2 className="st-section-title" id="como-titulo">Do lance à entrega, em quatro passos</h2>
+        <ol className="st-steps">{STEPS.map(([title, text]) => <li key={title} className="st-step"><h3>{title}</h3><p>{text}</p></li>)}</ol>
+      </section>
+
+      <section className="st-wrap st-section" id="vantagens" aria-labelledby="vantagens-titulo">
+        <h2 className="st-section-title" id="vantagens-titulo">O que o grupo oferece</h2>
+        <p className="st-section-lead">Leilões e vendas diretas de cartas avulsas e graduadas, com um sistema que cuida do que vem depois do lance.</p>
+        <div className="st-benefits">
+          <div className="st-benefit-group is-cards">
+            <h3><Layers size={24} aria-hidden="true"/> Nas cartas</h3>
+            <ul className="st-benefit-list">{CARD_BENEFITS.map(([title, text]) => <li key={title}><strong>{title}</strong><span>{text}</span></li>)}</ul>
+          </div>
+          <div className="st-benefit-group is-site">
+            <h3><MonitorSmartphone size={24} aria-hidden="true"/> No site</h3>
+            <ul className="st-benefit-list">{SITE_BENEFITS.map(([title, text]) => <li key={title}><strong>{title}</strong><span>{text}</span></li>)}</ul>
+          </div>
+        </div>
+      </section>
+
+      <section className="st-wrap st-section" id="calendario" aria-labelledby="calendario-titulo">
+        <div className="st-calendar-head">
+          <div>
+            <h2 className="st-section-title" id="calendario-titulo">Calendário de eventos</h2>
+            <p className="st-section-lead">As cartas são publicadas no grupo no horário de início, e os lances fecham no horário de encerramento. Horários de Brasília.</p>
+          </div>
+          {site.sample && <span className="st-sample"><FlaskConical size={15} aria-hidden="true"/> Datas de exemplo</span>}
+        </div>
+        {site.sample && <p className="st-sample-box" style={{ marginTop: 22 }}><FlaskConical size={17} aria-hidden="true"/><span>Estes eventos são fictícios e mostram como o calendário fica preenchido. Eles somem sozinhos quando o primeiro leilão for programado no painel da equipe.</span></p>}
+        <Calendar events={site.events} now={site.now}/>
+      </section>
+
+      <div className="st-wrap"><section className="st-join" aria-labelledby="cadastro-titulo">
+        <div>
+          <h2 id="cadastro-titulo">{signedIn ? "Sua conta já está pronta" : "Cadastre-se antes do próximo leilão"}</h2>
+          <p>{signedIn ? "Acompanhe seus arremates e pendências no cofre e mantenha seus endereços em dia no perfil."
+            : "Leva um minuto: nome, e-mail e o WhatsApp que você usa no grupo. Depois é só confirmar o número para os seus lances aparecerem na conta."}</p>
+        </div>
+        <div className="st-join-actions">
+          {signedIn ? <>
+            <Link className="st-btn st-btn-gold" href="/conta/cofre"><Vault size={18}/> Ir para o cofre</Link>
+            <Link className="st-btn st-btn-quiet" href="/conta/perfil">Ver meu perfil</Link>
+          </> : <>
+            <Link className="st-btn st-btn-gold" href="/conta/cadastro">Criar minha conta</Link>
+            <Link className="st-btn st-btn-quiet" href="/conta/entrar">Já tenho conta</Link>
+          </>}
+        </div>
+      </section></div>
+
+      <section className="st-wrap st-section" id="duvidas" aria-labelledby="duvidas-titulo">
+        <h2 className="st-section-title" id="duvidas-titulo">Dúvidas frequentes</h2>
+        <div className="st-faq">{FAQ.map(([question, answer]) => <details key={question}>
+          <summary>{question}<Plus size={20} aria-hidden="true"/></summary>
+          {answer.map(text => <p key={text}>{text}</p>)}
+        </details>)}</div>
+      </section>
+    </main>
+    <SiteFooter/>
   </>;
 }
-
-
-

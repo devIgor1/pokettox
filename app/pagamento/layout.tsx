@@ -1,3 +1,3 @@
 import type { Metadata } from "next";
-export const metadata: Metadata = { title: "Pagamento | PokéCofre", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Pagamento | Pokéttox", robots: { index: false, follow: false }, referrer: "no-referrer" };
 export default function PaymentLayout({ children }: { children: React.ReactNode }) { return children; }

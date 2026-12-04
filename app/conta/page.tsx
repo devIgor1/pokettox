@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
 import { getParticipant } from "@/lib/participant-auth";
-import Dashboard from "./dashboard";
 export const dynamic = "force-dynamic";
+/** The account opens on the vault. */
 export default async function MemberPage() {
-  if (!await getParticipant()) redirect("/conta/entrar");
-  return <Dashboard/>;
+  redirect(await getParticipant() ? "/conta/cofre" : "/conta/entrar");
 }

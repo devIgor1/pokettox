@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { ArrowUpRight, Bot, ChartColumn, Gavel, KeyRound, LogOut, Menu, MessageSquareText, Package, PanelLeft, Users, Vault } from "lucide-react";
+import { ArrowUpRight, Bot, ChartColumn, Gavel, House, KeyRound, LogOut, Menu, MessageSquareText, Package, PanelLeft, Users, Vault } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -15,10 +15,11 @@ import { useLoad } from "./panel-ui";
 type Item = { href: string; label: string; icon: ComponentType<{ className?: string }> };
 const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Operação", items: [
-    { href: "/equipe", label: "Pedidos", icon: Package },
+    { href: "/equipe", label: "Início", icon: House },
     { href: "/equipe/leiloes", label: "Leilões", icon: Gavel },
     { href: "/equipe/mensagens", label: "Mensagens", icon: MessageSquareText },
     { href: "/equipe/clientes", label: "Clientes", icon: Users },
+    { href: "/equipe/pedidos", label: "Pedidos de envio", icon: Package },
   ] },
   { label: "Acompanhamento", items: [
     { href: "/equipe/resumo", label: "Visão geral", icon: ChartColumn },
@@ -74,9 +75,9 @@ function SideMenu({ email, narrow, scope, health, onNavigate }: { email: string;
   const tip = (label: string, node: ReactNode) => narrow ? <Tooltip><TooltipTrigger asChild>{node}</TooltipTrigger><TooltipContent side="right" sideOffset={8}>{label}</TooltipContent></Tooltip> : node;
   return <TooltipProvider delayDuration={150}>
     <div className={cn("flex h-14 shrink-0 items-center border-b px-4", narrow && "justify-center px-0")}>
-      <Link href="/equipe" onClick={onNavigate} aria-label="PokéCofre, ir para os pedidos" className="flex items-center gap-2.5 rounded-lg">
+      <Link href="/equipe" onClick={onNavigate} aria-label="Pokéttox, ir para o início do painel" className="flex items-center gap-2.5 rounded-lg">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#ffdf70] to-[#f2b51d] text-[#3b2c04] shadow-[inset_0_1px_0_rgb(255_255_255/.6),0_1px_2px_rgb(0_0_0/.25)]"><Vault className="size-[18px]"/></span>
-        {!narrow && <span className="panel-display text-[1.1875rem] font-bold">Poké<span className="text-primary">Cofre</span></span>}
+        {!narrow && <span className="panel-display text-[1.1875rem] font-bold">Poké<span className="text-primary">ttox</span></span>}
       </Link>
     </div>
     <nav aria-label="Menu do painel" className="flex-1 overflow-y-auto px-3 py-4">
@@ -89,7 +90,7 @@ function SideMenu({ email, narrow, scope, health, onNavigate }: { email: string;
       </div>)}
     </nav>
     <div className="grid shrink-0 gap-0.5 border-t px-3 py-3">
-      {tip("Formulário do site", <Link href="/" onClick={onNavigate} className={quiet} aria-label={narrow ? "Formulário do site" : undefined}><ArrowUpRight className="size-[18px] shrink-0"/>{!narrow && <span>Formulário do site</span>}</Link>)}
+      {tip("Site da loja", <Link href="/" onClick={onNavigate} className={quiet} aria-label={narrow ? "Site da loja" : undefined}><ArrowUpRight className="size-[18px] shrink-0"/>{!narrow && <span>Site da loja</span>}</Link>)}
       <NavLink item={ACCOUNT} active={isActive(pathname, ACCOUNT.href)} narrow={narrow} scope={scope} onNavigate={onNavigate}/>
       {tip("Sair", <button type="button" onClick={logout} disabled={busy} className={quiet} aria-label={narrow ? "Sair" : undefined}><LogOut className="size-[18px] shrink-0"/>{!narrow && <span>{busy ? "Saindo…" : "Sair"}</span>}</button>)}
       {error && <p role="alert" className="px-3 text-xs text-destructive">{error}</p>}

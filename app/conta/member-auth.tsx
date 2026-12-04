@@ -39,7 +39,7 @@ export default function MemberAuth({ mode }: { mode: Mode }) {
   return <><div className="color-ribbon"/><main className="auth-shell">
     <Link href="/" className="back-button"><ArrowLeft size={17}/> Voltar ao início</Link>
     <div className="auth-card">
-      <div className="auth-brand"><span className="brand-icon"><Vault size={27}/></span><span>Poké<span className="brand-blue">Cofre</span></span></div>
+      <div className="auth-brand"><span className="brand-icon"><Vault size={27}/></span><span>Poké<span className="brand-blue">ttox</span></span></div>
       <div className="eyebrow"><UserRound size={15}/> MINHA CONTA</div>
       <h1>{copy.title}</h1><p className="auth-description">{copy.description}</p>
       <form onSubmit={submit} className="auth-form">
