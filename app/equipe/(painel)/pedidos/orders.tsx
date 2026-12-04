@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Check, CircleAlert, CircleCheck, Clock3, Database, Download, ExternalLink, FileText, LoaderCircle, Package, RefreshCw } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Clock3, Copy, Database, Download, ExternalLink, LoaderCircle, Package, Printer, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -22,10 +23,7 @@ function ShipmentStatus({ order, busy, onRetry }: { order: Order; busy: boolean;
     <div className={cn("flex items-center gap-2 font-semibold", issued ? "text-emerald-700 dark:text-emerald-300" : attention ? "text-amber-700 dark:text-amber-300" : "text-primary")}>
       <Icon className="size-4 shrink-0" aria-hidden="true"/>{issued ? "Etiqueta emitida" : attention ? "Conferir etiqueta" : "Etiqueta pendente"}
     </div>
-    {issued ? <>
-      {order.tracking && <p className="grid text-xs text-muted-foreground"><span>Rastreio</span><code className="font-sans text-sm font-medium break-all text-foreground">{order.tracking}</code></p>}
-      {order.print_url && <Button asChild variant="outline" size="sm"><a href={order.print_url} target="_blank" rel="noopener noreferrer"><FileText aria-hidden="true"/> Abrir etiqueta</a></Button>}
-    </> : <>
+    {!issued && <>
       {order.shipment_error && <p className="leading-relaxed text-muted-foreground">{order.shipment_error}</p>}
       {order.superfrete_id && <p className="grid text-xs text-muted-foreground"><span>Pedido SuperFrete</span><code className="font-sans text-sm font-medium break-all text-foreground">{order.superfrete_id}</code></p>}
       <div className="grid gap-1">
@@ -33,6 +31,23 @@ function ShipmentStatus({ order, busy, onRetry }: { order: Order; busy: boolean;
         <Button asChild variant="ghost" size="sm"><a href="https://web.superfrete.com/" target="_blank" rel="noopener noreferrer">Abrir SuperFrete <ExternalLink aria-hidden="true"/></a></Button>
       </div>
     </>}
+  </div>;
+}
+
+/** The label of an order once it exists: its codes, each with a copy button, and the file to download or print. */
+function LabelCell({ order }: { order: Order }) {
+  if (order.shipment_status !== "issued") return <span className="text-sm text-muted-foreground">{order.status === "pago_pronto_envio" ? "Ainda não emitida" : "—"}</span>;
+  const code = (label: string, value: string) => <div className="grid gap-0.5">
+    <span className="text-xs text-muted-foreground">{label}</span>
+    <span className="flex items-center gap-1"><code className="font-sans text-sm font-semibold break-all tabular-nums">{value}</code>
+      <Button variant="ghost" size="icon-xs" aria-label={`Copiar ${label.toLowerCase()}`} title="Copiar"
+        onClick={() => navigator.clipboard.writeText(value).then(() => toast.success("Código copiado."), () => toast.error("Não foi possível copiar."))}><Copy/></Button></span>
+  </div>;
+  return <div className="grid gap-2.5 whitespace-normal">
+    {order.tracking ? code("Código de rastreio", order.tracking) : <span className="text-sm text-muted-foreground">Sem código de rastreio</span>}
+    {order.superfrete_id && code("Etiqueta SuperFrete", order.superfrete_id)}
+    {order.print_url ? <Button asChild variant="outline" size="sm" className="justify-self-start"><a href={order.print_url} target="_blank" rel="noopener noreferrer"><Printer aria-hidden="true"/> Baixar / imprimir</a></Button>
+      : <span className="text-xs text-muted-foreground">Arquivo indisponível: abra a etiqueta no SuperFrete.</span>}
   </div>;
 }
 
@@ -89,8 +104,8 @@ export default function Orders() {
       <Reveal delay={0.05} className="grid gap-4">
         <PillTabs value={filter} onChange={setFilter} items={FILTERS} label="Filtrar pedidos por status"/>
         {visible.length === 0 ? (loading ? <Loading what="Carregando solicitações…"/> : <EmptyState icon={Package} title="Nenhuma solicitação nesta categoria" description="Os pedidos de envio que os clientes fazem no cofre aparecem aqui."/>) : <Surface flush aria-label="Pedidos">
-          <Table className="min-w-[1000px] table-fixed">
-            <TableHeader><TableRow><TableHead className="w-[22%]">Cliente</TableHead><TableHead className="w-[13%]">Telefone</TableHead><TableHead className="w-[10%]">Modalidade</TableHead><TableHead className="w-[9%]">Valor</TableHead><TableHead className="w-[20%]">Status</TableHead><TableHead className="w-[26%]">Ação / etiqueta</TableHead></TableRow></TableHeader>
+          <Table className="min-w-[1160px] table-fixed">
+            <TableHeader><TableRow><TableHead className="w-[19%]">Cliente</TableHead><TableHead className="w-[11%]">Telefone</TableHead><TableHead className="w-[9%]">Modalidade</TableHead><TableHead className="w-[8%]">Valor</TableHead><TableHead className="w-[15%]">Status</TableHead><TableHead className="w-[19%]">Ação / etiqueta</TableHead><TableHead className="w-[19%]">Código e impressão</TableHead></TableRow></TableHeader>
             <TableBody>{visible.map(o => {
               const [label, tone] = STATUS[o.status] ?? [o.status, "neutral" as Tone];
               return <TableRow key={o.id} className="align-top">
@@ -110,6 +125,7 @@ export default function Orders() {
                 <TableCell className="font-semibold tabular-nums">{o.total_cents !== null ? money(o.total_cents) : "—"}</TableCell>
                 <TableCell className="whitespace-normal"><Badge tone={tone} pulse={false} className="whitespace-normal">{label}</Badge>{o.paid_by === "InfinitePay" && <span className="mt-1.5 block text-xs text-muted-foreground">InfinitePay · {o.capture_method === "pix" ? "PIX" : "Cartão"}</span>}</TableCell>
                 <TableCell className="whitespace-normal">{o.status === "aguardando_pagamento" ? <Button size="sm" className="h-auto min-h-9 py-1.5 whitespace-normal" onClick={() => setConfirm(o)}><Check/> Confirmar pagamento</Button> : <ShipmentStatus order={o} busy={busy} onRetry={retryLabel}/>}</TableCell>
+                <TableCell className="whitespace-normal"><LabelCell order={o}/></TableCell>
               </TableRow>;
             })}</TableBody>
           </Table>

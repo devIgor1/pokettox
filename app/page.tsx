@@ -1,10 +1,12 @@
-// Home page of the store: what Pokéttox is, why join, the events calendar and the usual questions.
+// Home page of the store: the carousel (banners and what Pokéttox is), why join, the events and the usual questions.
 import Link from "next/link";
-import { CalendarDays, Check, FlaskConical, Layers, MessageCircle, MonitorSmartphone, Plus, UserRound, Vault } from "lucide-react";
+import { CalendarDays, Check, FlaskConical, Layers, MessageCircle, MonitorSmartphone, Plus, Vault } from "lucide-react";
 import { getParticipant } from "@/lib/participant-auth";
-import { siteData } from "@/lib/site";
+import { siteData, siteSlides } from "@/lib/site";
+import AccountMenu from "./account-menu";
 import Calendar from "./home/calendar";
-import { SiteFooter, SiteHeader } from "./site-chrome";
+import HeroCarousel from "./home/hero-carousel";
+import { SiteFooter, SiteHeader, siteNav } from "./site-chrome";
 
 export const dynamic = "force-dynamic";
 
@@ -41,56 +43,56 @@ const FAQ: [string, string[]][] = [
 export default async function Home({ searchParams }: { searchParams: Promise<{ exemplo?: string }> }) {
   const forceSample = (await searchParams).exemplo === "1";
   // The page still opens if the database is unreachable: without events (siteData answers empty), and as a visitor.
-  const [participant, site] = await Promise.all([getParticipant().catch(() => null), siteData(forceSample)]);
+  const [participant, site, slides] = await Promise.all([getParticipant().catch(() => null), siteData(forceSample), siteSlides()]);
   const { numbers } = site, signedIn = Boolean(participant);
   const facts = [[numbers.members, "pessoas no grupo"], [numbers.auctions, numbers.auctions === 1 ? "leilão realizado" : "leilões realizados"], [numbers.cards, numbers.cards === 1 ? "carta arrematada" : "cartas arrematadas"]]
     .filter(([n]) => Number(n) > 0) as [number, string][];
   const bids = [["R$ 400", 3], ["R$ 420", 2], ["R$ 440", 4], ["R$ 460", 1], ["R$ 480 (arremate)", 1]] as const;
   const account = signedIn ? <Link className="st-btn st-btn-primary" href="/conta/cofre"><Vault size={18}/> Abrir meu cofre</Link>
     : <Link className="st-btn st-btn-primary" href="/conta/cadastro">Criar minha conta</Link>;
+  // The opening block of the page. It is one of the slides of the carousel, among the banners sent by staff.
+  const intro = <section className="st-wrap st-hero">
+    <div>
+      <h1 className="st-hero-title">Leilões de cartas Pokémon no WhatsApp. O que você arremata fica registrado aqui.</h1>
+      <p className="st-hero-lead">Na Pokéttox o lance é um voto na enquete do grupo. O site mostra o que você arrematou e o que falta pagar, guarda suas cartas no cofre e envia quando você pedir.</p>
+      <div className="st-hero-actions">
+        {account}
+        {site.groupUrl && <a className="st-btn st-btn-gold" href={site.groupUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={18}/> Entrar no grupo</a>}
+        <a className="st-btn st-btn-quiet" href="#calendario"><CalendarDays size={18}/> Ver o calendário</a>
+      </div>
+      {facts.length > 0 && <ul className="st-hero-facts">{facts.map(([n, label]) => <li key={label}><b>{n.toLocaleString("pt-BR")}</b>{label}</li>)}</ul>}
+    </div>
+    {/* Decorative: how a bid looks in the group and where the winning one ends up. */}
+    <div className="st-poll-stage" aria-hidden="true">
+      <span className="st-poll-day">Hoje</span>
+      <div className="st-poll">
+        <p className="st-poll-from">Pokéttox · Leilões</p>
+        <p className="st-poll-title">EN · Charizard ex 199/165 (NM) - Liga R$ 620</p>
+        <p className="st-poll-hint">Selecione uma opção</p>
+        <ul className="st-poll-options">{bids.map(([label, votes], i) => <li key={label} className={`st-poll-option${i === 4 ? " is-mine" : ""}`}>
+          <span className="st-poll-check">{i === 4 && <Check size={13} strokeWidth={3.5}/>}</span><span>{label}</span><span className="st-poll-count">{votes}</span>
+          <span className="st-poll-bar"><i style={{ "--fill": `${votes * 25}%`, "--i": i } as React.CSSProperties}/></span>
+        </li>)}</ul>
+        <p className="st-poll-time">20:04</p>
+      </div>
+      <div className="st-poll-link"/>
+      <div className="st-won">
+        <span className="st-won-icon"><Vault size={23}/></span>
+        <div><strong>Charizard ex 199/165</strong><span>Arrematada por você · no cofre</span></div>
+        <span className="st-won-value">R$ 480</span>
+      </div>
+    </div>
+  </section>;
   return <>
-    <SiteHeader sections nav={[{ href: "#como-funciona", label: "Como funciona" }, { href: "#vantagens", label: "Vantagens" }, { href: "#calendario", label: "Calendário" }, { href: "#duvidas", label: "Dúvidas" }]}>
-      {signedIn ? <>
-        <Link className="st-btn st-btn-quiet st-btn-small" href="/conta/perfil"><UserRound size={16}/> Perfil</Link>
-        <Link className="st-btn st-btn-primary st-btn-small" href="/conta/cofre"><Vault size={16}/> Cofre</Link>
-      </> : <>
+    <SiteHeader sections nav={siteNav(true)}>
+      {signedIn ? <AccountMenu name={participant?.name}/> : <>
         <Link className="st-btn st-btn-quiet st-btn-small" href="/conta/entrar">Entrar</Link>
         <Link className="st-btn st-btn-primary st-btn-small" href="/conta/cadastro">Criar conta</Link>
       </>}
     </SiteHeader>
     <main>
-      <section className="st-wrap st-hero">
-        <div>
-          <h1 className="st-hero-title">Leilões de cartas Pokémon no WhatsApp. O que você arremata fica registrado aqui.</h1>
-          <p className="st-hero-lead">Na Pokéttox o lance é um voto na enquete do grupo. O site mostra o que você arrematou e o que falta pagar, guarda suas cartas no cofre e envia quando você pedir.</p>
-          <div className="st-hero-actions">
-            {account}
-            {site.groupUrl && <a className="st-btn st-btn-gold" href={site.groupUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={18}/> Entrar no grupo</a>}
-            <a className="st-btn st-btn-quiet" href="#calendario"><CalendarDays size={18}/> Ver o calendário</a>
-          </div>
-          {facts.length > 0 && <ul className="st-hero-facts">{facts.map(([n, label]) => <li key={label}><b>{n.toLocaleString("pt-BR")}</b>{label}</li>)}</ul>}
-        </div>
-        {/* Decorative: how a bid looks in the group and where the winning one ends up. */}
-        <div className="st-poll-stage" aria-hidden="true">
-          <span className="st-poll-day">Hoje</span>
-          <div className="st-poll">
-            <p className="st-poll-from">Pokéttox · Leilões</p>
-            <p className="st-poll-title">EN · Charizard ex 199/165 (NM) - Liga R$ 620</p>
-            <p className="st-poll-hint">Selecione uma opção</p>
-            <ul className="st-poll-options">{bids.map(([label, votes], i) => <li key={label} className={`st-poll-option${i === 4 ? " is-mine" : ""}`}>
-              <span className="st-poll-check">{i === 4 && <Check size={13} strokeWidth={3.5}/>}</span><span>{label}</span><span className="st-poll-count">{votes}</span>
-              <span className="st-poll-bar"><i style={{ "--fill": `${votes * 25}%`, "--i": i } as React.CSSProperties}/></span>
-            </li>)}</ul>
-            <p className="st-poll-time">20:04</p>
-          </div>
-          <div className="st-poll-link"/>
-          <div className="st-won">
-            <span className="st-won-icon"><Vault size={23}/></span>
-            <div><strong>Charizard ex 199/165</strong><span>Arrematada por você · no cofre</span></div>
-            <span className="st-won-value">R$ 480</span>
-          </div>
-        </div>
-      </section>
+      {!slides.some(slide => slide.kind === "intro") && <h1 className="sr-only">Pokéttox: leilões de cartas Pokémon no WhatsApp</h1>}
+      <HeroCarousel slides={slides} intro={intro}/>
 
       <section className="st-wrap st-section" id="como-funciona" aria-labelledby="como-titulo">
         <h2 className="st-section-title" id="como-titulo">Do lance à entrega, em quatro passos</h2>
@@ -121,7 +123,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           {site.sample && <span className="st-sample"><FlaskConical size={15} aria-hidden="true"/> Datas de exemplo</span>}
         </div>
         {site.sample && <p className="st-sample-box" style={{ marginTop: 22 }}><FlaskConical size={17} aria-hidden="true"/><span>Estes eventos são fictícios e mostram como o calendário fica preenchido. Eles somem sozinhos quando o primeiro leilão for programado no painel da equipe.</span></p>}
-        <Calendar events={site.events} now={site.now}/>
+        <Calendar events={site.events}/>
       </section>
 
       <div className="st-wrap"><section className="st-join" aria-labelledby="cadastro-titulo">

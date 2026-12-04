@@ -9,25 +9,27 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { CARD_LANGUAGES, formatMoney, parseMoney, referenceName } from "@/lib/auction";
+import { CARD_LANGUAGES, formatMoney, formatPercent, parseMoney, referenceName } from "@/lib/auction";
 import { formatDateTime, formatMoment } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { Avatar, CoverPill, EmptyState, MediaCard, Notice, Page, PageHeader, PillTabs, Stat, Surface, Timeline, TimelineItem } from "../panel-kit";
+import { Avatar, CardName, CoverPill, EmptyState, MediaCard, Notice, Page, PageHeader, PillTabs, Stat, Surface, Timeline, TimelineItem } from "../panel-kit";
 import { Confirm, ErrorBox, Field, Loading, StatusBadge, Thumb, api, errorText, personText, phoneText, statusLabel, statusTone, useLoad } from "../panel-ui";
 
 type Person = { key: string; participantId: string | null; name: string | null; phone: string | null };
 type Vote = { id: string; who: string; selected: string[]; voted_at: number; late: boolean; blocked: boolean };
 type Card = {
-  id: string; name: string; label: string; state: string; kind: string; language: string; status: string; title: string | null;
+  id: string; name: string; number: string | null; label: string; state: string; kind: string; language: string; status: string; title: string | null;
+  owner_id: string | null; owner_name: string | null; commission_bps: number;
   start_cents: number | null; increment_cents: number | null; base_cents: number | null; front_url: string | null; back_url: string | null; media_url: string | null;
   published: boolean; bids: number; final_cents: number | null; winner: Person | null; provisional: boolean; source: string | null; events: Vote[]; runner_up: { person: Person; amount_cents: number } | null;
 };
-type Buyer = Person & { cards: { card_id: string; label: string; state: string; amount_cents: number; provisional: boolean }[]; count: number; total_cents: number };
+type OwnerSplit = { id: string | null; name: string | null; cards: number; sold: number; total_cents: number; commission_cents: number; payout_cents: number };
+type Buyer = Person & { cards: { card_id: string; label: string; name: string; number: string | null; state: string; amount_cents: number; provisional: boolean }[]; count: number; total_cents: number };
 type Snapshot = { buyer: string | null; amount_cents: number | null; status: string };
 type Audit = { id: string; admin_email: string; entity_id: string; action: string; before: Snapshot | null; after: Snapshot | null; reason: string; created_at: number };
 type Detail = {
-  auction: { id: string; name: string; status: string; subject: string | null; starts_at: number | null; ends_at: number | null; spoilers: string[] };
-  cards: Card[]; people: Person[]; buyers: Buyer[]; audit: Audit[];
+  auction: { id: string; name: string; status: string; subject: string | null; starts_at: number | null; ends_at: number | null; spoilers: string[]; payment_days: number };
+  cards: Card[]; people: Person[]; buyers: Buyer[]; owner_split: OwnerSplit[]; audit: Audit[];
   summary: { provisional: boolean; total_cents: number; published: number; sold: number; unsold: number; sold_percent: number; average_cents: number; participants: number; buyers: number };
 };
 const AUDIT_ACTIONS: Record<string, string> = {
@@ -120,7 +122,7 @@ export default function AuctionDetail({ id }: { id: string }) {
   const [tab, setTab] = useState("cards"), [ask, setAsk] = useState<"cancel" | "unschedule" | null>(null), [busy, setBusy] = useState(false);
   const [award, setAward] = useState<{ card: Card; runnerUp?: boolean } | null>(null), [removing, setRemoving] = useState<Card | null>(null), [buyer, setBuyer] = useState<string | null>(null);
   if (!data) return <Page><PageHeader title="Leilão" back={{ href: "/equipe/leiloes", label: "Voltar aos leilões" }}/>{error ? <ErrorBox>{error}</ErrorBox> : <Loading/>}</Page>;
-  const { auction, cards, summary, buyers, audit, people } = data;
+  const { auction, cards, summary, buyers, owner_split: owners, audit, people } = data;
   const person = (key: string) => people.find(p => p.key === key) ?? null;
   const finished = auction.status === "finished", partial = summary.provisional ? "Parcial, até o encerramento" : undefined;
   const language = (code: string) => CARD_LANGUAGES.find(([c]) => c === code)?.[1] ?? code;
@@ -156,7 +158,8 @@ export default function AuctionDetail({ id }: { id: string }) {
 
   return <Page>
     <PageHeader back={{ href: "/equipe/leiloes", label: "Voltar aos leilões" }} title={auction.name} badge={<StatusBadge status={auction.status}/>}
-      description={[auction.subject ?? "Grupo não definido", auction.starts_at ? `Publicação: ${formatDateTime(auction.starts_at)}` : "Sem data", auction.ends_at ? `Encerramento: ${formatDateTime(auction.ends_at)}` : ""].filter(Boolean).join(" · ")}>
+      description={[auction.subject ?? "Grupo não definido", auction.starts_at ? `Publicação: ${formatDateTime(auction.starts_at)}` : "Sem data", auction.ends_at ? `Encerramento: ${formatDateTime(auction.ends_at)}` : "",
+        `Pagamento em até ${auction.payment_days} ${auction.payment_days === 1 ? "dia" : "dias"}`].filter(Boolean).join(" · ")}>
       {auction.status !== "draft" && cards.length > 0 && <Button asChild variant="outline"><a href={`/api/staff/auctions/${id}/export`}><FileDown/> Exportar planilha</a></Button>}
       <Button variant="outline" disabled={busy} onClick={duplicate}><Copy/> Duplicar</Button>
       {auction.status === "draft" && <Button asChild><Link href={`/equipe/leiloes/${id}/editar`}><Pencil/> Editar</Link></Button>}
@@ -182,12 +185,13 @@ export default function AuctionDetail({ id }: { id: string }) {
             image={{ src: photos[0], alt: `Frente de ${card.label}`, fit: "contain", href: photos[0], hrefLabel: `Abrir a foto da frente de ${card.label}` }} placeholder="Sem foto"
             pill={<CoverPill tone={statusTone(card.status, "card")}>{statusLabel(card.status, "card")}</CoverPill>}
             corner={photos.length > 1 ? photos.slice(1).map((url, n) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir imagem ${n + 2} de ${card.label}`}><Thumb url={url} alt={`${card.label}, imagem ${n + 2}`} className="size-11 rounded-md border-white/30"/></a>) : undefined}
-            title={card.label}
-            meta={[language(card.language), card.state, card.base_cents ? `${referenceName(card.kind)} ${formatMoney(card.base_cents)}` : ""].filter(Boolean).join(" · ")}
+            title={card.name}
+            meta={[card.number && `nº ${card.number}`, language(card.language), card.state, card.base_cents ? `${referenceName(card.kind)} ${formatMoney(card.base_cents)}` : ""].filter(Boolean).join(" · ")}
             figures={[
               { label: "Valor inicial", value: money(card.start_cents) }, { label: "Lances", value: card.bids },
               { label: card.provisional ? "Maior lance" : "Valor final", value: money(card.final_cents), end: true, muted: card.final_cents === null },
             ]}>
+            {card.owner_name && <p className="text-xs text-muted-foreground">Dono: <span className="font-medium text-foreground">{card.owner_name}</span> · comissão da loja de {formatPercent(card.commission_bps)}</p>}
             <div className="flex items-center gap-2.5 border-t pt-3">
               {card.winner && <Avatar name={personText(card.winner)} className="size-8 text-[11px]"/>}
               <div className="min-w-0">
@@ -225,6 +229,18 @@ export default function AuctionDetail({ id }: { id: string }) {
           {ranking("Ranking por cartas arrematadas", [...buyers].sort((a, b) => b.count - a.count || b.total_cents - a.total_cents), b => `${b.count} ${b.count === 1 ? "carta" : "cartas"}`)}
           {ranking("Ranking por valor arrematado", buyers, b => formatMoney(b.total_cents))}
         </div>
+        {owners.some(o => o.id) && <Surface flush title="Divisão por dono" note="O que cada dono vendeu neste leilão, a comissão da loja (a de cada carta) e o valor a repassar." aria-label="Divisão por dono">
+          <Table>
+            <TableHeader><TableRow><TableHead>Dono</TableHead><TableHead className="text-right">Cartas vendidas</TableHead><TableHead className="text-right">Valor vendido</TableHead><TableHead className="text-right">Comissão da loja</TableHead><TableHead className="text-right">A repassar</TableHead></TableRow></TableHeader>
+            <TableBody>{owners.map(o => <TableRow key={o.id ?? "none"}>
+              <TableCell className="whitespace-normal font-medium">{o.id ? o.name ?? "Dono removido" : <span className="font-normal text-muted-foreground">Sem dono informado</span>}</TableCell>
+              <TableCell className="text-right tabular-nums">{o.sold} <span className="text-muted-foreground">de {o.cards}</span></TableCell>
+              <TableCell className="text-right tabular-nums">{formatMoney(o.total_cents)}</TableCell>
+              <TableCell className="text-right tabular-nums">{o.id ? formatMoney(o.commission_cents) : "—"}</TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">{o.id ? formatMoney(o.payout_cents) : "—"}</TableCell>
+            </TableRow>)}</TableBody>
+          </Table>
+        </Surface>}
       </div>}
 
       {tab === "awards" && <div role="tabpanel" aria-label="Arremates" className="grid gap-4">
@@ -237,7 +253,7 @@ export default function AuctionDetail({ id }: { id: string }) {
             <TableBody>{b.cards.map(c => {
               const card = cards.find(x => x.id === c.card_id)!;
               return <TableRow key={c.card_id}>
-                <TableCell className="whitespace-normal">{c.label}{c.state && <span className="text-muted-foreground"> · {c.state}</span>}</TableCell>
+                <TableCell className="whitespace-normal"><CardName name={c.name} number={c.number} state={c.state}/></TableCell>
                 <TableCell className="text-right tabular-nums">{formatMoney(c.amount_cents)}</TableCell>
                 {finished && <TableCell><div className="flex justify-end gap-1.5">
                   {card.runner_up && <Button variant="outline" size="sm" onClick={() => setAward({ card, runnerUp: true })} title={`${personText(card.runner_up.person)} · ${formatMoney(card.runner_up.amount_cents)}`}><Redo2/> Passar ao 2º lance</Button>}
@@ -253,7 +269,7 @@ export default function AuctionDetail({ id }: { id: string }) {
 
         {finished && withoutAward.length > 0 && <Surface flush title="Cartas sem arremate" aria-label="Cartas sem arremate">
           <ul>{withoutAward.map(card => <li key={card.id} className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5 text-sm last:border-0">
-            <span className="flex flex-wrap items-center gap-2">{card.label} <StatusBadge status={card.status} kind="card"/></span>
+            <span className="flex flex-wrap items-center gap-2"><CardName name={card.name} number={card.number} state={card.state}/> <StatusBadge status={card.status} kind="card"/></span>
             <span className="flex flex-wrap gap-1.5">
               <Button variant="outline" size="sm" onClick={() => setAward({ card })}><Plus/> Registrar arremate</Button>
               {card.status !== "unsold" && <Button variant="ghost" size="sm" onClick={() => setRemoving(card)}>Marcar como não arrematada</Button>}
@@ -279,7 +295,7 @@ export default function AuctionDetail({ id }: { id: string }) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Gavel className="size-4"/> {personText(shownBuyer)}</DialogTitle>
           <DialogDescription>{[shownBuyer?.name ? phoneText(shownBuyer.phone) : "", shownBuyer ? `${shownBuyer.count} ${shownBuyer.count === 1 ? "carta" : "cartas"}` : "", shownBuyer ? formatMoney(shownBuyer.total_cents) : ""].filter(Boolean).join(" · ")}</DialogDescription></DialogHeader>
-        <ul className="grid gap-1.5 text-sm">{shownBuyer?.cards.map(c => <li key={c.card_id} className="flex justify-between gap-3 border-b pb-1.5 last:border-0 last:pb-0"><span>{c.label}{c.state && <span className="text-muted-foreground"> · {c.state}</span>}</span><b className="tabular-nums">{formatMoney(c.amount_cents)}</b></li>)}</ul>
+        <ul className="grid gap-1.5 text-sm">{shownBuyer?.cards.map(c => <li key={c.card_id} className="flex justify-between gap-3 border-b pb-1.5 last:border-0 last:pb-0"><CardName name={c.name} number={c.number} state={c.state}/><b className="tabular-nums">{formatMoney(c.amount_cents)}</b></li>)}</ul>
         <DialogFooter>{shownBuyer?.participantId && <Button asChild variant="outline"><Link href={`/equipe/clientes/${shownBuyer.participantId}`}>Abrir o cliente</Link></Button>}<Button variant="outline" onClick={() => { setBuyer(null); setTab("awards"); }}>Ver na aba Arremates</Button></DialogFooter>
       </DialogContent>
     </Dialog>

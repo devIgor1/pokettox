@@ -166,10 +166,20 @@ export const auctions = pgTable("auctions", {
   notifyReminder: integer("notify_reminder").notNull().default(1),
   notifyBuyout: integer("notify_buyout").notNull().default(1),
   notifyResults: integer("notify_results").notNull().default(1),
+  // Days the buyers have, after ends_at, to pay what they won. Shown in the vault and used to tell who pays on time.
+  paymentDays: integer("payment_days").notNull().default(7),
   createdBy: text("created_by").references(() => adminAccounts.id),
   publishedAt: ms("published_at"), finishedAt: ms("finished_at"), cancelledAt: ms("cancelled_at"),
   createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
 }, table => [index("auctions_status_start").on(table.status, table.startsAt)]);
+// Who the cards sold in the auctions belong to: the partners of the store and people who leave cards on
+// consignment. commission_bps is the usual commission of that owner (basis points: 1250 = 12.5%), offered
+// when one of their cards is registered; the commission that counts is the one saved in each card.
+export const cardOwners = pgTable("card_owners", {
+  id: text("id").primaryKey(), name: text("name").notNull(),
+  commissionBps: integer("commission_bps").notNull().default(0),
+  createdAt: ms("created_at").notNull(),
+}, table => [uniqueIndex("card_owners_name").on(sql`lower(${table.name})`)]);
 export const auctionCards = pgTable("auction_cards", {
   id: text("id").primaryKey(),
   auctionId: text("auction_id").notNull().references(() => auctions.id, { onDelete: "cascade" }),
@@ -183,10 +193,12 @@ export const auctionCards = pgTable("auction_cards", {
   baseCents: integer("base_cents"), // reference value shown in the poll title: eBay for graded cards, Liga for the others
   startCents: integer("start_cents"), incrementCents: integer("increment_cents"),
   frontUrl: text("front_url"), backUrl: text("back_url"), mediaUrl: text("media_url"),
+  // Whose card it is and the share of the sale the store keeps (basis points). Null owner = not informed.
+  ownerId: text("owner_id").references(() => cardOwners.id), commissionBps: integer("commission_bps").notNull().default(0),
   pollId: text("poll_id").unique().references(() => polls.id), // set when the card is queued for publication
   status: text("status").notNull().default("pending"), // pending | open | sold | unsold | cancelled
   createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
-}, table => [index("auction_cards_order").on(table.auctionId, table.position)]);
+}, table => [index("auction_cards_order").on(table.auctionId, table.position), index("auction_cards_owner").on(table.ownerId)]);
 // Current winner of each card. The bot writes it from the votes (source = bot); staff corrections
 // change this row and are logged in audit_log. The votes themselves (poll_vote_events) never change.
 export const auctionAwards = pgTable("auction_awards", {
@@ -215,6 +227,18 @@ export const auditLog = pgTable("audit_log", {
   reason: text("reason").notNull(),
   createdAt: ms("created_at").notNull(),
 }, table => [index("audit_log_auction").on(table.auctionId, table.createdAt), index("audit_log_entity").on(table.entity, table.entityId)]);
+
+// ---- Home page carousel ----
+// Slides at the top of the home page, in `position` order. kind 'image' is a banner sent by staff; the single
+// 'intro' row (id 'intro', created by the migration) is the built-in opening block of the page, so staff can
+// move it among the banners or hide it.
+export const banners = pgTable("banners", {
+  id: text("id").primaryKey(), kind: text("kind").notNull().default("image"), // image | intro
+  title: text("title").notNull().default(""), // what the image says, for screen readers
+  imageUrl: text("image_url"), mobileImageUrl: text("mobile_image_url"), linkUrl: text("link_url"),
+  position: integer("position").notNull().default(0), active: integer("active").notNull().default(1),
+  createdAt: ms("created_at").notNull(), updatedAt: ms("updated_at").notNull(),
+}, table => [index("banners_order").on(table.position)]);
 
 // ---- Messages (staff → WhatsApp group, sent now or scheduled) ----
 // The message is what staff writes; when it is sent or scheduled it becomes bot_outbox commands

@@ -10,6 +10,9 @@ export function Brand({ href = "/" }: { href?: string }) {
 }
 
 export type NavItem = { href: string; label: string; current?: boolean };
+/** The sections of the home page. On the home itself they are anchors; from any other page they lead back to it. */
+export const siteNav = (onHome = false): NavItem[] => [["como-funciona", "Como funciona"], ["vantagens", "Vantagens"], ["calendario", "Calendário"], ["duvidas", "Dúvidas"]]
+  .map(([id, label]) => ({ href: `${onHome ? "" : "/"}#${id}`, label }));
 /** `nav` are the links beside the brand; `children` are the actions on the right. `sections` hides the links on phones (page anchors). */
 export function SiteHeader({ nav, sections, children }: { nav: NavItem[]; sections?: boolean; children: ReactNode }) {
   return <>

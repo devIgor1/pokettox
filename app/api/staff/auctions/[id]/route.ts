@@ -1,5 +1,6 @@
 import { AppError, db, failure, json, requireStaff, sameOrigin, setting } from "@/lib/server";
 import { auctionDetail, settleAuctions } from "@/lib/auction-engine";
+import { ownerList } from "../../owners/route";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -11,8 +12,8 @@ export async function GET(_req: Request, context: Context) {
     await settleAuctions();
     const detail = await auctionDetail(id);
     if (!detail) throw new AppError("Leilão não encontrado.", 404);
-    const groups = await db().prepare("SELECT jid,subject,size FROM bot_groups ORDER BY subject").all();
-    return json({ ...detail, groups: groups.results, storage: Boolean(setting("BLOB_READ_WRITE_TOKEN")) });
+    const [groups, owners] = await Promise.all([db().prepare("SELECT jid,subject,size FROM bot_groups ORDER BY subject").all(), ownerList()]);
+    return json({ ...detail, groups: groups.results, owners, storage: Boolean(setting("BLOB_READ_WRITE_TOKEN")) });
   } catch (error) { return failure(error); }
 }
 

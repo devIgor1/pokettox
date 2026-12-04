@@ -3,14 +3,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, CalendarClock, Copy, FileDown, FileUp, GripVertical, Layers, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Copy, FileDown, FileUp, GripVertical, Layers, LoaderCircle, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { IMPORT_TEMPLATE, importCards } from "@/lib/auction-import";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  CARD_CONDITIONS, CARD_GRADERS, CARD_KINDS, CARD_LANGUAGES, bidOptions, cardLabel, cardProblem, cardState, cardTitle, formatMoney, gradeError, parseMoney, referenceName, suggestedIncrement, type CardData,
+  CARD_CONDITIONS, CARD_GRADERS, CARD_KINDS, CARD_LANGUAGES, DEFAULT_PAYMENT_DAYS, bidOptions, cardLabel, cardProblem, cardState, cardTitle, formatMoney, formatPercent, gradeError, parseMoney, parsePercent, referenceName, suggestedIncrement, type CardData,
 } from "@/lib/auction";
 import { DEFAULT_END_TIME, spParts } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -19,12 +19,13 @@ import { CoverPill, EmptyState, MediaCard, Page, PageHeader, Surface } from "../
 import { Confirm, ErrorBox, Field, Loading, Pick, Thumb, UploadButton, api, errorText, groupOptions, useLoad, type Group } from "../panel-ui";
 
 type Card = Required<{ [K in keyof CardData]: NonNullable<CardData[K]> | null }> & { id: string; name: string; language: string; kind: string };
-type Form = { name: string; groupJid: string; date: string; time: string; endTime: string; spoilers: string[]; cards: Card[]; notifyReminder: boolean; notifyBuyout: boolean; notifyResults: boolean };
+type Form = { name: string; groupJid: string; date: string; time: string; endTime: string; paymentDays: number; spoilers: string[]; cards: Card[]; notifyReminder: boolean; notifyBuyout: boolean; notifyResults: boolean };
+type Owner = { id: string; name: string; commission_bps: number };
 type Loaded = {
-  groups: Group[]; storage: boolean;
-  auction?: { id: string; name: string; status: string; chat_jid: string | null; starts_at: number | null; ends_at: number | null; spoilers: string[]; notify_reminder: number; notify_buyout: number; notify_results: number };
+  groups: Group[]; owners: Owner[]; storage: boolean;
+  auction?: { id: string; name: string; status: string; chat_jid: string | null; starts_at: number | null; ends_at: number | null; spoilers: string[]; notify_reminder: number; notify_buyout: number; notify_results: number; payment_days: number };
   cards?: { id: string; name: string; number: string | null; language: string; kind: string; condition: string | null; grader: string | null; grade: string | null;
-    base_cents: number | null; start_cents: number | null; increment_cents: number | null; front_url: string | null; back_url: string | null; media_url: string | null }[];
+    base_cents: number | null; start_cents: number | null; increment_cents: number | null; front_url: string | null; back_url: string | null; media_url: string | null; owner_id: string | null; commission_bps: number }[];
 };
 const MAX_SPOILERS = 10, MAX_CARDS = 200;
 const NOTICES = [
@@ -34,24 +35,48 @@ const NOTICES = [
 ] as const;
 const move = <T,>(list: T[], from: number, to: number) => { const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); return next; };
 const moneyInput = (cents: number | null) => cents ? formatMoney(cents).slice(3) : "";
-const OTHER = "Outra";
+const OTHER = "Outra", NO_OWNER = "sem-dono", NEW_OWNER = "novo-dono";
+const percentInput = (bps: number | null) => bps === null ? "" : formatPercent(bps).slice(0, -1);
 
 /** Add or edit one card. Raw cards have a condition; graded ones a grader and a grade instead. */
-function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: boolean; onSave: (card: Card) => void; onClose: () => void }) {
+function CardDialog({ card, storage, owners, onOwner, onSave, onClose }: { card: Card; storage: boolean; owners: Owner[]; onOwner: (owner: Owner) => void; onSave: (card: Card) => void; onClose: () => void }) {
   const [c, setC] = useState(card), [error, setError] = useState("");
+  const [commission, setCommission] = useState(percentInput(card.ownerId ? card.commissionBps ?? 0 : null));
+  const [adding, setAdding] = useState(false), [ownerName, setOwnerName] = useState(""), [ownerCommission, setOwnerCommission] = useState(""), [savingOwner, setSavingOwner] = useState(false);
   const [base, setBase] = useState(moneyInput(card.baseCents)), [start, setStart] = useState(moneyInput(card.startCents)), [raise, setRaise] = useState(moneyInput(card.incrementCents));
   const [otherGrader, setOtherGrader] = useState(Boolean(card.grader) && !CARD_GRADERS.some(g => g === card.grader));
   const set = (patch: Partial<Card>) => setC(current => ({ ...current, ...patch }));
   const baseCents = base.trim() ? parseMoney(base) : null, startCents = start.trim() ? parseMoney(start) : null;
   const suggested = startCents ? suggestedIncrement(startCents) : null, raiseCents = raise.trim() ? parseMoney(raise) : suggested;
   const graded = c.kind === "graded";
-  const result: Card = { ...c, name: c.name.trim(), baseCents, startCents, incrementCents: raiseCents, condition: graded ? null : c.condition ?? "NM", grader: graded ? c.grader?.trim() || null : null, grade: graded ? c.grade?.trim() || null : null };
+  const commissionBps = commission.trim() ? parsePercent(commission) : 0, newOwnerBps = ownerCommission.trim() ? parsePercent(ownerCommission) : 0;
+  const percentError = (text: string, bps: number | null) => text.trim() !== "" && bps === null ? "Use um percentual de 0 a 100, como 15 ou 12,5." : null;
+  /** Choosing an owner offers that owner's usual commission; it can still be changed for this card. */
+  function pickOwner(id: string) {
+    if (id === NEW_OWNER) return setAdding(true);
+    setAdding(false);
+    const owner = owners.find(o => o.id === id);
+    set({ ownerId: owner?.id ?? null }); setCommission(owner ? percentInput(owner.commission_bps) : "");
+  }
+  async function addOwner() {
+    if (savingOwner) return;
+    if (ownerName.trim().length < 2) return setError("Informe o nome do novo dono.");
+    if (newOwnerBps === null) return setError("Corrija a comissão do novo dono.");
+    setSavingOwner(true); setError("");
+    try {
+      const { owner } = await api<{ owner: Owner }>("/api/staff/owners", "POST", { name: ownerName.trim(), commissionBps: newOwnerBps });
+      onOwner(owner); set({ ownerId: owner.id }); setCommission(percentInput(owner.commission_bps));
+      setAdding(false); setOwnerName(""); setOwnerCommission("");
+    } catch (e) { setError(errorText(e)); } finally { setSavingOwner(false); }
+  }
+  const result: Card = { ...c, name: c.name.trim(), baseCents, startCents, incrementCents: raiseCents, commissionBps: c.ownerId ? commissionBps : 0, condition: graded ? null : c.condition ?? "NM", grader: graded ? c.grader?.trim() || null : null, grade: graded ? c.grade?.trim() || null : null };
   const gradeProblem = graded && result.grader && result.grade ? gradeError(result.grader, result.grade) : null;
   const bad = (text: string, cents: number | null) => text.trim() !== "" && cents === null ? "Use só números, como 50 ou 12,50." : null;
   const problem = cardProblem(result);
   function submit() {
     if (!result.name) return setError("Informe o nome da carta.");
-    if (bad(base, baseCents) || bad(start, startCents) || bad(raise, raise.trim() ? parseMoney(raise) : 1) || gradeProblem) return setError("Corrija os campos marcados.");
+    if (bad(base, baseCents) || bad(start, startCents) || bad(raise, raise.trim() ? parseMoney(raise) : 1) || gradeProblem || (c.ownerId && commissionBps === null)) return setError("Corrija os campos marcados.");
+    if (adding) return setError("Conclua o cadastro do novo dono (ou cancele) antes de salvar a carta.");
     onSave(result);
   }
   const photos = [["frontUrl", "Frente", false], ["backUrl", "Verso (opcional)", false], ["mediaUrl", "Mídia extra (opcional)", true]] as const;
@@ -86,6 +111,20 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
           hint={raise.trim() ? "Valor definido por você." : suggested ? `Automático: ${formatMoney(suggested)}. Digite para mudar.` : "Deixe em branco para o valor automático."}>
           <Input id="card-raise" value={raise} onChange={e => setRaise(e.target.value)} inputMode="decimal" placeholder={suggested ? formatMoney(suggested).slice(3) : "automático"} autoComplete="off"/>
         </Field>
+        <Field label="Dono da carta" htmlFor="card-owner" hint="De quem é a carta: um dos sócios ou quem deixou em consignação.">
+          <Pick id="card-owner" value={adding ? NEW_OWNER : c.ownerId ?? NO_OWNER} onChange={pickOwner}
+            options={[[NO_OWNER, "Não informado"], ...owners.map(o => [o.id, o.name] as const), [NEW_OWNER, "＋ Adicionar novo dono"]]}/>
+        </Field>
+        <Field label="Comissão da loja (%)" htmlFor="card-commission" error={c.ownerId ? percentError(commission, commissionBps) : null}
+          hint={c.ownerId ? "Parte do valor de venda que fica com a loja nesta carta. Use 0 para cartas dos sócios." : "Escolha o dono para informar a comissão."}>
+          <Input id="card-commission" value={c.ownerId ? commission : ""} onChange={e => setCommission(e.target.value)} disabled={!c.ownerId} inputMode="decimal" placeholder="0" autoComplete="off" aria-invalid={Boolean(c.ownerId && percentError(commission, commissionBps))}/>
+        </Field>
+        {adding && <div className="grid gap-3 rounded-xl border bg-muted/60 p-3 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end">
+          <Field label="Nome do novo dono" htmlFor="owner-name"><Input id="owner-name" value={ownerName} maxLength={80} onChange={e => setOwnerName(e.target.value)} placeholder="Nome de quem é dono das cartas" autoComplete="off" autoFocus/></Field>
+          <Field label="Comissão usual (%)" htmlFor="owner-commission" error={percentError(ownerCommission, newOwnerBps)}><Input id="owner-commission" value={ownerCommission} onChange={e => setOwnerCommission(e.target.value)} inputMode="decimal" placeholder="0" autoComplete="off"/></Field>
+          <span className="flex gap-2"><Button type="button" variant="outline" onClick={() => setAdding(false)} disabled={savingOwner}>Cancelar</Button>
+            <Button type="button" onClick={addOwner} disabled={savingOwner}>{savingOwner ? <LoaderCircle className="animate-spin"/> : <Plus/>} Cadastrar</Button></span>
+        </div>}
         <div className="grid gap-2 sm:col-span-2">
           <span className="text-sm font-semibold">Imagens</span>
           {!storage && <p className="text-xs text-muted-foreground">Para enviar fotos, falta configurar o armazenamento de arquivos (Vercel Blob). Veja OPERACAO.md.</p>}
@@ -111,10 +150,11 @@ function CardDialog({ card, storage, onSave, onClose }: { card: Card; storage: b
   </Dialog>;
 }
 
-const blankCard = (): Card => ({ id: crypto.randomUUID(), name: "", number: "", language: "PT", kind: "raw", condition: "NM", grader: null, grade: null, baseCents: null, startCents: null, incrementCents: null, frontUrl: null, backUrl: null, mediaUrl: null });
+const blankCard = (): Card => ({ id: crypto.randomUUID(), name: "", number: "", language: "PT", kind: "raw", condition: "NM", grader: null, grade: null, baseCents: null, startCents: null, incrementCents: null, frontUrl: null, backUrl: null, mediaUrl: null, ownerId: null, commissionBps: 0 });
 
-function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Form; groups: Group[]; storage: boolean }) {
-  const router = useRouter();
+function EditorForm({ id, initial, groups, storage, owners: loadedOwners }: { id?: string; initial: Form; groups: Group[]; storage: boolean; owners: Owner[] }) {
+  const router = useRouter(), [owners, setOwners] = useState(loadedOwners);
+  const addOwner = (owner: Owner) => setOwners(list => list.some(o => o.id === owner.id) ? list : [...list, owner].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
   const [form, setForm] = useState(initial), [dirty, setDirty] = useState(false), [busy, setBusy] = useState(""), [error, setError] = useState("");
   const [editing, setEditing] = useState<Card | null>(null), [removing, setRemoving] = useState<Card | null>(null), [confirmSchedule, setConfirmSchedule] = useState(false);
   const [drag, setDrag] = useState<{ list: "cards" | "spoilers"; index: number } | null>(null), [today] = useState(() => spParts(Date.now()).date);
@@ -149,7 +189,21 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
     if (file.size > 1024 * 1024) return setError("A planilha passa de 1 MB. Salve como CSV só com as cartas.");
     const { cards, problems } = importCards(await file.text());
     const room = MAX_CARDS - form.cards.length, added = cards.slice(0, Math.max(0, room));
-    if (added.length) set({ cards: [...form.cards, ...added.map(c => ({ ...blankCard(), ...c }))] });
+    // Owners named in the sheet: the ones already registered are matched by name, the others are registered now.
+    const known = new Map(owners.map(o => [o.name.trim().toLowerCase(), o])), fresh: string[] = [];
+    for (const name of new Set(added.map(c => c.ownerName.trim()).filter(Boolean))) {
+      if (known.has(name.toLowerCase())) continue;
+      try {
+        const { owner, created } = await api<{ owner: Owner; created: boolean }>("/api/staff/owners", "POST", { name, commissionBps: added.find(c => c.ownerName.trim() === name)?.commissionBps ?? 0 });
+        known.set(name.toLowerCase(), owner); addOwner(owner);
+        if (created) fresh.push(owner.name);
+      } catch (e) { problems.push(`Dono "${name}": ${errorText(e)}`); }
+    }
+    if (added.length) set({ cards: [...form.cards, ...added.map(({ ownerName, commissionBps, ...c }) => {
+      const owner = known.get(ownerName.trim().toLowerCase());
+      return { ...blankCard(), ...c, ownerId: owner?.id ?? null, commissionBps: owner ? commissionBps ?? owner.commission_bps : 0 };
+    })] });
+    if (fresh.length) toast.success(fresh.length === 1 ? `Dono cadastrado: ${fresh[0]}.` : `${fresh.length} donos cadastrados: ${fresh.join(", ")}.`);
     if (cards.length > added.length) problems.push(`O leilão aceita até ${MAX_CARDS} cartas; ${cards.length - added.length} ficaram de fora.`);
     if (added.length) toast.success(added.length === 1 ? "1 carta importada. Falta enviar a foto." : `${added.length} cartas importadas. Falta enviar as fotos.`);
     if (problems.length) setError(`Importação: ${problems.slice(0, 6).join(" ")}${problems.length > 6 ? ` E mais ${problems.length - 6} linhas com problema.` : ""}`);
@@ -199,6 +253,10 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
         <Field label="Encerramento dos lances" htmlFor="auction-end" className="sm:col-span-2" hint="No mesmo dia da publicação, horário de Brasília. Votos depois desse horário não contam.">
           <Input id="auction-end" type="time" value={form.endTime} onChange={e => set({ endTime: e.target.value || DEFAULT_END_TIME })}/>
         </Field>
+        <Field label="Prazo de pagamento (dias)" htmlFor="auction-payment" className="sm:col-span-2" hint="Dias que quem arrematou tem para pagar, contados do encerramento. A data limite aparece no cofre do cliente."
+          error={form.paymentDays >= 1 && form.paymentDays <= 90 ? null : "Informe um prazo de 1 a 90 dias."}>
+          <Input id="auction-payment" type="number" min={1} max={90} step={1} inputMode="numeric" value={form.paymentDays || ""} onChange={e => set({ paymentDays: Math.trunc(Number(e.target.value)) || 0 })} className="sm:max-w-40"/>
+        </Field>
       </div>
       <div className="grid gap-2 border-t pt-5">
         <span className="text-[0.8125rem] font-semibold">Imagens de spoiler ({form.spoilers.length} de {MAX_SPOILERS})</span>
@@ -238,7 +296,7 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
             index={<><GripVertical className="size-3.5 text-white/60" aria-hidden="true"/>{i + 1}</>}
             image={{ src: card.frontUrl, alt: `Frente de ${label}`, fit: "contain" }} placeholder="Sem foto"
             pill={problem ? <CoverPill tone="live" pulse={false}>Incompleta</CoverPill> : undefined}
-            title={cardLabel(card) || "Carta sem nome"} meta={[card.language, cardState(card)].filter(Boolean).join(" · ")}
+            title={card.name || "Carta sem nome"} meta={[card.number && `nº ${card.number}`, card.language, cardState(card), card.ownerId && owners.find(o => o.id === card.ownerId)?.name].filter(Boolean).join(" · ")}
             figures={[
               { label: "Inicial", value: card.startCents ? formatMoney(card.startCents) : "—", muted: !card.startCents },
               { label: "Incremento", value: card.incrementCents ? `+${formatMoney(card.incrementCents)}` : "—", muted: !card.incrementCents },
@@ -272,7 +330,7 @@ function EditorForm({ id, initial, groups, storage }: { id?: string; initial: Fo
       <Button disabled={Boolean(busy) || !form.name.trim()} onClick={() => setConfirmSchedule(true)}><CalendarClock/> {busy === "schedule" ? "Programando…" : "Programar publicação"}</Button>
     </div>
 
-    {editing && <CardDialog key={editing.id} card={editing} storage={storage} onClose={() => setEditing(null)}
+    {editing && <CardDialog key={editing.id} card={editing} storage={storage} owners={owners} onOwner={addOwner} onClose={() => setEditing(null)}
       onSave={card => { set({ cards: form.cards.some(c => c.id === card.id) ? form.cards.map(c => c.id === card.id ? card : c) : [...form.cards, card] }); setEditing(null); }}/>}
     <Confirm open={Boolean(removing)} onOpenChange={open => { if (!open) setRemoving(null); }} destructive title="Remover esta carta?" action="Remover carta"
       description={<>A carta <b>{removing ? cardLabel(removing) || "sem nome" : ""}</b> sai do leilão. A alteração vale quando o rascunho for salvo.</>}
@@ -295,12 +353,12 @@ export default function AuctionEditor({ id }: { id?: string }) {
   const start = auction?.starts_at ? spParts(auction.starts_at) : { date: auction?.ends_at ? spParts(auction.ends_at).date : "", time: "" };
   const initial: Form = {
     name: auction?.name ?? "", groupJid: auction?.chat_jid ?? (data.groups.length === 1 ? data.groups[0].jid : ""),
-    date: start.date, time: start.time, endTime: auction?.ends_at ? spParts(auction.ends_at).time : DEFAULT_END_TIME, spoilers: auction?.spoilers ?? [],
+    date: start.date, time: start.time, endTime: auction?.ends_at ? spParts(auction.ends_at).time : DEFAULT_END_TIME, paymentDays: auction?.payment_days ?? DEFAULT_PAYMENT_DAYS, spoilers: auction?.spoilers ?? [],
     notifyReminder: auction ? auction.notify_reminder === 1 : true, notifyBuyout: auction ? auction.notify_buyout === 1 : true, notifyResults: auction ? auction.notify_results === 1 : true,
     cards: (id ? data.cards ?? [] : []).map(c => ({
       id: c.id, name: c.name, number: c.number ?? "", language: c.language, kind: c.kind, condition: c.condition, grader: c.grader, grade: c.grade,
-      baseCents: c.base_cents, startCents: c.start_cents, incrementCents: c.increment_cents, frontUrl: c.front_url, backUrl: c.back_url, mediaUrl: c.media_url,
+      baseCents: c.base_cents, startCents: c.start_cents, incrementCents: c.increment_cents, frontUrl: c.front_url, backUrl: c.back_url, mediaUrl: c.media_url, ownerId: c.owner_id, commissionBps: c.commission_bps,
     })),
   };
-  return <EditorForm key={id ?? "new"} id={id} initial={initial} groups={data.groups} storage={data.storage}/>;
+  return <EditorForm key={id ?? "new"} id={id} initial={initial} groups={data.groups} storage={data.storage} owners={data.owners ?? []}/>;
 }

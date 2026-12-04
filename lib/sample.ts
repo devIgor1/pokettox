@@ -4,7 +4,7 @@
 // Everything here is made up. When the examples are no longer wanted, delete this file and its callers' branches.
 import { spParts, spToMs } from "./time";
 import type { SiteEvent } from "./site";
-import type { AuctionResult, ClientData, ClientRow, HomeData, OverviewData } from "./reports";
+import type { AuctionResult, ClientData, ClientStats, HomeData, OverviewData } from "./reports";
 import type { VaultCard, VaultShipment } from "./vault";
 
 const DAY = 86_400_000;
@@ -13,7 +13,7 @@ const at = (now: number, days: number, time: string) => spToMs(spParts(now + day
 
 export function sampleEvents(now: number): SiteEvent[] {
   const event = (id: number, name: string, days: number, cards: number, status: SiteEvent["status"]): SiteEvent =>
-    ({ id: `exemplo-evento-${id}`, name, starts_at: at(now, days, "20:00"), ends_at: at(now, days, "23:30"), cards, status });
+    ({ id: `exemplo-evento-${id}`, name, starts_at: at(now, days, "20:00"), ends_at: at(now, days, "23:30"), cards, status, cover: null });
   return [
     event(1, "Leilão #10 · Clássicas da era WOTC", -12, 18, "finished"),
     event(2, "Leilão #11 · Escarlate e Violeta", -5, 24, "finished"),
@@ -52,7 +52,7 @@ function sampleCards(now: number): VaultCard[] {
   return CARDS.map(([name, number, language, kind, mark, grade, amount_cents], i): VaultCard => {
     const [auction_id, auction_name, days] = AUCTIONS[i % AUCTIONS.length], state = states[i], ends_at = at(now, -days, "23:30");
     return {
-      id: `exemplo-carta-${i + 1}`, auction_id, auction_name, ends_at, name, number, language, kind,
+      id: `exemplo-carta-${i + 1}`, auction_id, auction_name, ends_at, due_at: ends_at + 7 * DAY, name, number, language, kind,
       condition: kind === "raw" ? mark : null, grader: kind === "graded" ? mark : null, grade, front_url: null, amount_cents, source: "bot",
       paid_at: state === "pending" ? null : ends_at + DAY, paid_by: state === "pending" ? null : "equipe@exemplo.com",
       order_id: state === "shipping" ? "PC-EXEMPLO-0002" : state === "shipped" ? "PC-EXEMPLO-0001" : null, state,
@@ -86,11 +86,14 @@ export function sampleHome(now: number): Pick<HomeData, "auctions" | "totals" | 
   };
 }
 
-export function sampleClients(now: number): ClientRow[] {
-  const rows = [[12, 4, 1_287_000, 542_000, 5], [7, 3, 864_000, 0, 4], [6, 4, 512_500, 125_000, 2], [5, 2, 298_000, 0, 5], [3, 2, 141_000, 31_000, 0], [2, 1, 84_500, 0, 2], [1, 1, 26_000, 26_000, 0], [0, 0, 0, 0, 0]];
-  return rows.map(([awards, auctions, total_cents, pending_cents, vault_cards], i): ClientRow => ({
+export function sampleClients(now: number): ClientStats[] {
+  // awards, auctions, total, pending, in the vault, paid within the deadline, paid late or overdue
+  const rows = [[12, 4, 1_287_000, 542_000, 5, 8, 0], [7, 3, 864_000, 0, 4, 7, 0], [6, 4, 512_500, 125_000, 2, 3, 3], [5, 2, 298_000, 0, 5, 4, 1], [3, 2, 141_000, 31_000, 0, 2, 0], [2, 1, 84_500, 0, 2, 2, 0], [1, 1, 26_000, 26_000, 0, 0, 1], [0, 0, 0, 0, 0, 0, 0]];
+  const homes = [["São Paulo", "SP"], ["Rio de Janeiro", "RJ"], ["Belo Horizonte", "MG"], ["Campinas", "SP"], ["Curitiba", "PR"], ["Porto Alegre", "RS"], ["Santos", "SP"], [null, null]];
+  return rows.map(([awards, auctions, total_cents, pending_cents, vault_cards, on_time, late], i): ClientStats => ({
     id: "exemplo", name: PEOPLE[i], phone: samplePhone(i), email: i % 3 === 2 ? null : `${PEOPLE[i].split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}@exemplo.com`,
-    status: i === 6 ? "blocked" : "active", awards, auctions, total_cents, pending_cents, vault_cards, last_vote_at: awards ? at(now, -3 - i * 2, "22:4" + i) : null,
+    status: i === 6 ? "blocked" : "active", city: homes[i][0], state: homes[i][1], awards, auctions, total_cents, paid_cents: total_cents - pending_cents, pending_cents, vault_cards, on_time, late,
+    last_vote_at: awards ? at(now, -3 - i * 2, "22:4" + i) : null,
   }));
 }
 
@@ -125,6 +128,9 @@ export function sampleOverview(now: number): OverviewData {
     buyers: sampleClients(now).filter(c => c.awards).map(({ id, name, phone, auctions: n, awards, total_cents: cents }) => ({ id, name, phone, auctions: n, cards: awards, total_cents: cents })),
     kinds: [{ kind: "raw", cards: 78, sold: 66, total_cents: 2_417_000 }, { kind: "graded", cards: 26, sold: 23, total_cents: 1_776_000 }],
     languages: [{ language: "EN", cards: 61, sold: 54, total_cents: 2_905_000 }, { language: "JP", cards: 22, sold: 19, total_cents: 742_000 }, { language: "PT", cards: 21, sold: 16, total_cents: 546_000 }],
+    // [name, cards, sold, total, paid by the buyers, store commission]; the last row is the cards with no owner informed.
+    owners: ([["Pokéttox (loja)", 46, 41, 1_930_000, 1_640_000, 0], ["Ricardo Azevedo", 28, 24, 1_215_000, 987_000, 145_800], ["Helena Duarte", 19, 16, 742_000, 610_000, 111_300], [null, 11, 8, 306_000, 232_000, 0]] as const)
+      .map(([name, cards, sold, cents, paid_cents, commission_cents], i) => ({ id: name && `exemplo-dono-${i + 1}`, name, cards, sold, total_cents: cents, paid_cents, commission_cents, payout_cents: cents - commission_cents })),
     sample: true,
   };
 }

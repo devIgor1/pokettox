@@ -57,7 +57,22 @@ export type CardData = {
   kind: string; condition?: string | null; grader?: string | null; grade?: string | null;
   baseCents?: number | null; startCents?: number | null; incrementCents?: number | null;
   frontUrl?: string | null; backUrl?: string | null; mediaUrl?: string | null;
+  /** Whose card it is (card_owners.id) and the share of the sale the store keeps, in basis points (1250 = 12.5%). */
+  ownerId?: string | null; commissionBps?: number | null;
 };
+/** "12", "12,5", "12.5%" → basis points (1250). null when it is not a percentage from 0 to 100. */
+export function parsePercent(text: string) {
+  const clean = text.replace(/[%\s]/g, "").replace(",", ".");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(clean)) return null;
+  const bps = Math.round(Number(clean) * 100);
+  return bps <= 10_000 ? bps : null;
+}
+/** 1250 → "12,5%". */
+export const formatPercent = (bps: number) => `${(bps / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+/** What the store keeps from a sale: the card's commission over the amount it was sold for. */
+export const commissionCents = (amountCents: number, bps: number | null | undefined) => Math.round(amountCents * (bps ?? 0) / 10_000);
+/** Days buyers have to pay after the auction ends, unless the auction says otherwise. */
+export const DEFAULT_PAYMENT_DAYS = 7;
 /** "9,5" → "9.5". Grades are kept as text so they stay exactly as graded. */
 export const normalGrade = (text: string) => text.trim().replace(",", ".");
 /**

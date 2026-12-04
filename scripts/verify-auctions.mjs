@@ -30,7 +30,7 @@ await build({
   bundle: true, platform: 'node', format: 'esm', outfile: output, external: ['baileys', 'pino', 'qrcode'],
   plugins: [{ name: 'test-runtime', setup(b) {
     b.onResolve({ filter: /(?:^|\/)admin-auth$/ }, () => ({ path: 'admin', namespace: 'fixture' }));
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export async function getAdmin(){return globalThis.botTestAdmin;}' }));
+    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export async function getAdmin(){return globalThis.botTestAdmin;} export async function renewSession(){return null;}' }));
   } }], logLevel: 'silent' });
 const m = await import(pathToFileURL(output).href);
 const originalFetch = globalThis.fetch;
@@ -212,8 +212,8 @@ try {
   assert.deepEqual([view.cards[1].runner_up.person.name, view.cards[1].runner_up.amount_cents], ['Bia', 6000]);
   assert.equal(view.cards[2].runner_up, null);
   const sheet = await (await m.exportSheet(new Request(`${origin}/api/staff/auctions/${id}/export`), { params: Promise.resolve({ id, action: 'export' }) })).text();
-  assert.match(sheet, /"1";"Mew 001\/100";"PT";"PSA 9";"50,00";"4";"Arrematada";"Caio";"'\+5511911110003";"70,00"/);
-  assert.match(sheet, /"3";"Eevee 001\/100";.*"Não arrematada";"";"";""/);
+  assert.match(sheet, /"1";"Mew";"001\/100";"PT";"PSA 9";"50,00";"4";"Arrematada";"Caio";"'\+5511911110003";"70,00"/);
+  assert.match(sheet, /"3";"Eevee";"001\/100";.*"Não arrematada";"";"";""/);
   // A copy starts as a draft with the same cards and no dates.
   const copied = await act(id, 'duplicate');
   assert.equal(copied.status, 201);
@@ -405,7 +405,10 @@ try {
   const imported = importer.importCards('Nome;Número;Coleção;Idioma;Tipo;Condição;Graduadora;Nota;Valor base;Valor inicial;Incremento\r\n'
     + '"Charizard; ex";223/197;Obsidiana;pt;raw;nm;;;1.200,00;500;50\r\nPikachu;025/165;151;JP;graduada;;PSA;9,5;400;150;\r\n;sem nome;;;;;;;;;\r\nMew;;;XX;;;;;;;\r\nOnix;;;EN;;ruim;;;;;\r\nAbra;;;EN;;;;;dez;;\r\nEevee;;;;;;;;;;\r\n');
   assert.deepEqual(imported.cards.map(c => c.name), ['Charizard; ex', 'Pikachu', 'Eevee']);
-  assert.deepEqual(imported.cards[0], { name: 'Charizard; ex', number: '223/197', language: 'PT', kind: 'raw', condition: 'NM', grader: null, grade: null, baseCents: 120000, startCents: 50000, incrementCents: 5000 }, 'the "Coleção" column of older spreadsheets is ignored');
+  assert.deepEqual(imported.cards[0], { name: 'Charizard; ex', number: '223/197', language: 'PT', kind: 'raw', condition: 'NM', grader: null, grade: null, baseCents: 120000, startCents: 50000, incrementCents: 5000, ownerName: '', commissionBps: null }, 'the "Coleção" column of older spreadsheets is ignored');
+  const consigned = importer.importCards('nome;idioma;dono;comissão\nMew;EN;Ricardo;12,5%\nAbra;EN;;\nOnix;EN;Ricardo;150');
+  assert.deepEqual(consigned.cards.map(c => [c.name, c.ownerName, c.commissionBps]), [['Mew', 'Ricardo', 1250], ['Abra', '', null]], 'owner and commission of each card come from the spreadsheet');
+  assert.match(consigned.problems[0], /Linha 4 \(Onix\): comissão "150" inválida/);
   assert.equal(importer.importCards('nome;graduadora;nota;ebay\nMew;PSA;9;400').cards[0].baseCents, 40000, 'the base value may come in an "eBay" column');
   assert.deepEqual([imported.cards[1].kind, imported.cards[1].grader, imported.cards[1].grade, imported.cards[1].condition, imported.cards[1].incrementCents], ['graded', 'PSA', '9.5', null, 500]);
   assert.equal(imported.problems.length, 4); assert.match(imported.problems[0], /Linha 4: sem nome/); assert.match(imported.problems[1], /Linha 5 \(Mew\): idioma "XX"/);

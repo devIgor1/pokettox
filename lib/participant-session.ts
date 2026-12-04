@@ -9,12 +9,15 @@ export type Participant = {
   id: string; email: string; name: string | null; cpf: string | null;
   phone: string | null; pending_phone: string | null; status: string; version: number;
 };
-export const PARTICIPANT_SESSION_SECONDS = 30 * 24 * 60 * 60;
+// The account stays signed in on the device until "Sair" or a change of password. 400 days is the longest
+// a browser keeps a cookie; renewParticipantSession pushes it forward whenever the account is opened.
+export const PARTICIPANT_SESSION_SECONDS = 400 * 24 * 60 * 60;
+const RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 export const secureParticipantCookie = "__Host-pc_conta";
 export const localParticipantCookie = "pc_conta_local";
 const columns = "p.id, p.email, p.name, p.cpf, p.phone, p.pending_phone, p.status, p.version";
 
-// SameSite=Lax (not Strict like the staff cookie): participants arrive from links sent on
+// SameSite=Lax (not Strict): participants arrive from links sent on
 // WhatsApp, a cross-site navigation, and must land signed in. State-changing requests are
 // still protected by the strict Origin check in every POST/PATCH/DELETE handler.
 export function participantCookie(req: Request, token: string, maxAge = PARTICIPANT_SESSION_SECONDS) {
@@ -52,6 +55,14 @@ export async function newParticipantSession(participant: { id: string; version: 
   await db().prepare("INSERT INTO participant_sessions (token_hash,participant_id,version,expires_at) VALUES (?,?,?,?)")
     .bind(tokenHash(token), participant.id, participant.version, Date.now() + PARTICIPANT_SESSION_SECONDS * 1000).run();
   return token;
+}
+/** Pushes this request's session another PARTICIPANT_SESSION_SECONDS ahead, at most once a day. Answers with the Set-Cookie value, or null. */
+export async function renewParticipantSession(req: Request) {
+  const token = requestSessionToken(req), now = Date.now(), until = now + PARTICIPANT_SESSION_SECONDS * 1000;
+  if (!token || !validToken(token)) return null;
+  const renewed = await db().prepare("UPDATE participant_sessions SET expires_at=? WHERE token_hash=? AND expires_at>? AND expires_at<? RETURNING participant_id")
+    .bind(until, tokenHash(token), now, until - RENEW_AFTER_MS).first();
+  return renewed ? participantCookie(req, token) : null;
 }
 export async function revokeParticipantSession(req: Request) {
   const token = requestSessionToken(req);

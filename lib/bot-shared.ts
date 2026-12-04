@@ -10,7 +10,7 @@ export const VERIFICATION_MAX_ATTEMPTS = 5;
 export const BOT_DEFAULT_PORT = 8787;
 
 /** Card photos and videos, auction spoilers and message images live under these storage folders. */
-export const MEDIA_FOLDERS = ["cartas", "leiloes", "mensagens"] as const;
+export const MEDIA_FOLDERS = ["cartas", "leiloes", "mensagens", "banners"] as const;
 export type OutboxKind = "text" | "image" | "poll" | "logout";
 /** `mentions` are the jids named in the text as @number; `mentionAll` names everyone in the group instead. */
 export type TextPayload = { text: string; mentionAll?: boolean; mentions?: string[] };
